@@ -765,7 +765,7 @@ document.addEventListener("click", (ev) => {
 });
 
 // The executive summary is its own file; say why when it is not ready instead of opening a bare error page.
-["progSummaryDocx", "progSummaryPdf", "progMediumDocx", "progMediumPdf", "progStampsDocx", "progStampsPdf", "progStampsCsv"].forEach(id => {
+["progSummaryDocx", "progSummaryPdf", "progMediumDocx", "progMediumPdf", "progTogafDocx", "progTogafPdf", "progTogafCsv"].forEach(id => {
   const el = $(id); if (!el) return;
   el.addEventListener("click", async (ev) => {
     const href = el.getAttribute("href") || "";
@@ -774,12 +774,12 @@ document.addEventListener("click", (ev) => {
     try {
       const r = await fetch(href);
       if (!r.ok) {
-        let msg = id.startsWith("progMedium") ? "The medium report is not ready yet." : id.startsWith("progStamps") ? "The STAMPS profile is not ready yet." : "The executive summary is not ready yet.";
+        let msg = id.startsWith("progMedium") ? "The medium report is not ready yet." : id.startsWith("progTogaf") ? "The TOGAF document is not ready yet." : "The executive summary is not ready yet.";
         try { msg = (await r.json()).error || msg; } catch (e) {}
         toast(msg); return;
       }
       window.location.assign(href);
-    } catch (e) { toast(id.startsWith("progMedium") ? "Couldn't get the medium report." : id.startsWith("progStamps") ? "Couldn't get the STAMPS profile." : "Couldn't get the executive summary."); }
+    } catch (e) { toast(id.startsWith("progMedium") ? "Couldn't get the medium report." : id.startsWith("progTogaf") ? "Couldn't get the TOGAF document." : "Couldn't get the executive summary."); }
   });
 });
 
@@ -1301,10 +1301,10 @@ async function loadProgram(poll) {
   $("progMediumPdf").href = `/api/programs/${encodeURIComponent(_program)}/report-medium.pdf`;
   $("progSummaryDocx").href = `${sb}.docx`;
   $("progSummaryPdf").href = `${sb}.pdf`;
-  const st = `/api/programs/${encodeURIComponent(_program)}/stamps-profile`;
-  $("progStampsDocx").href = `${st}.docx`;
-  $("progStampsPdf").href = `${st}.pdf`;
-  $("progStampsCsv").href = `${st}.csv`;
+  const st = `/api/programs/${encodeURIComponent(_program)}/togaf-document`;
+  $("progTogafDocx").href = `${st}.docx`;
+  $("progTogafPdf").href = `${st}.pdf`;
+  $("progTogafCsv").href = `${st}.csv`;
 }
 // Files that need a person stop the batch; the analysis and report run once every file is cleared.
 function renderAttention(d) {
@@ -2025,18 +2025,18 @@ async function loadReportSettings() {
     <div class="rs-grid">${details.map(field).join("")}</div>
     ${business.length ? `<h4 style="margin:14px 0 4px">Business inputs</h4><p class="project-hint" style="margin:0 0 8px">Volumes, cost, incidents and skills. Enter them once: they go to the executive summary and close the matching open items in the report.</p><div class="rs-grid">${business.map(field).join("")}</div>` : ""}
     <button class="btn-secondary" id="rsSave" type="button">Save report details</button>
-    <h4 style="margin:14px 0 4px">STAMPS profile inputs</h4><p class="project-hint" style="margin:0 0 8px">Optional. Paste what the code cannot show: the inventory row word for word, interview notes with role and date, documents, logged interfaces, a capability list and score anchors. Anything left empty is written as "Not evidenced".</p>
-    <div id="stampsInputs"></div>`;
+    <h4 style="margin:14px 0 4px">TOGAF document inputs</h4><p class="project-hint" style="margin:0 0 8px">Optional. Paste what the code cannot show: the inventory row word for word, interview notes with role and date, documents, logged interfaces, a capability list and score anchors. Anything left empty is written as "Not evidenced".</p>
+    <div id="togafInputs"></div>`;
   try {
-    const si = await _json(`/api/programs/${encodeURIComponent(program)}/stamps-inputs`);
+    const si = await _json(`/api/programs/${encodeURIComponent(program)}/togaf-inputs`);
     if (program !== _program || request !== loadReportSettings.sequence) return;
-    $("stampsInputs").innerHTML = si.fields.map(f => `<label>${escapeHtml(f.label)}<textarea rows="3" data-sk="${_attr(f.key)}" spellcheck="false">${escapeHtml(si.values[f.key] || "")}</textarea></label>`).join("")
-      + `<button class="btn-secondary" id="stampsSave" type="button">Save STAMPS inputs</button>`;
-    $("stampsSave").addEventListener("click", async () => {
+    $("togafInputs").innerHTML = si.fields.map(f => `<label>${escapeHtml(f.label)}<textarea rows="3" data-sk="${_attr(f.key)}" spellcheck="false">${escapeHtml(si.values[f.key] || "")}</textarea></label>`).join("")
+      + `<button class="btn-secondary" id="togafSave" type="button">Save TOGAF inputs</button>`;
+    $("togafSave").addEventListener("click", async () => {
       const body = {};
       box.querySelectorAll("textarea[data-sk]").forEach(i => { body[i.dataset.sk] = i.value; });
-      try { await _json(`/api/programs/${encodeURIComponent(program)}/stamps-inputs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-        toast("STAMPS inputs saved — the profile is rewritten the next time the analysis runs."); }
+      try { await _json(`/api/programs/${encodeURIComponent(program)}/togaf-inputs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        toast("TOGAF inputs saved — the document is rewritten the next time the analysis runs."); }
       catch (e) { toast(e.message); }
     });
   } catch (e) { /* inputs are optional */ }

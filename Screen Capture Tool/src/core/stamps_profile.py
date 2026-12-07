@@ -1,4 +1,4 @@
-"""The STAMPS application profile: the register's A0 to A7 fields for one program, each with its evidence and confidence.
+"""The TOGAF document: the register's A0 to A7 fields for one program, each with its evidence and confidence.
 
 It is written once per analysis, after the executive summary, from the same per-file findings, plus optional inputs the
 scan cannot know (the inventory row, interview notes, documents, logged interfaces, capability list, score anchors). Every
@@ -401,12 +401,12 @@ def run(store, client, model=None):
         msg, ms = D._call(client, model, SYSTEM, TOOL, payload if attempt == 1 else payload + "\n\nYour previous answer did not return the required rows. Return every field you can support.")
         D._log(store, "stamps_profile", None, model, msg, ms)
         if getattr(msg, "stop_reason", None) == "max_tokens":
-            raise ValueError("STAMPS profile was truncated")
+            raise ValueError("TOGAF document was truncated")
         data = D._tool(msg, TOOL["name"])
         if isinstance(data, dict) and isinstance(data.get("rows"), list):
             break
     if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
-        raise ValueError("STAMPS profile did not return its required result")
+        raise ValueError("TOGAF document did not return its required result")
     out = validate(data, store)
     out.update(model=model, ran_at=time.strftime("%Y-%m-%dT%H:%M:%S"), inputs_hash=inputs_hash(store))
     store.set_meta("stamps_profile", out)

@@ -1,4 +1,4 @@
-"""The STAMPS application profile as its own Word document, and as a one-row CSV for the register's Applications tab.
+"""The TOGAF document as its own Word document, and as a one-row CSV for the register's Applications tab.
 
 Built from the saved profile (core.stamps_profile) and only while it still matches the findings and inputs it was written
 from. Finding tags become file and line references, the report's wording cleanup and the client redaction rules are applied,
@@ -56,7 +56,7 @@ def content(store):
     sections = [(code, title, [[f, text(profile["rows"][f]["value"]), text(profile["rows"][f]["evidence"]), profile["rows"][f]["confidence"]]
                                for f in fields]) for code, title, fields in SP.SECTIONS]
     slug = store.info["slug"]
-    return {"title": "STAMPS application profile", "program": redact(store.info.get("name") or slug), "date": date,
+    return {"title": "TOGAF document", "program": redact(store.info.get("name") or slug), "date": date,
             "draft": DRAFT_NOTE if deepdive.report_stage(store) == "draft" else "",
             "coverage": text(profile.get("coverage")), "sections": sections,
             "needs": [(what, fields) for what, fields in SP.empty_needs(profile["rows"])],
