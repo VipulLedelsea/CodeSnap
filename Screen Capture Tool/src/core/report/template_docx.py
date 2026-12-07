@@ -1514,7 +1514,7 @@ def _render(store, report: dict, diagrams: dict, today=None, metadata=None) -> b
         imp = 5 - ri
         for li in range(1, 6):
             ids = [r_["id"] for r_ in risks if r_["L"] == li and r_["I"] == imp]
-            set_cell(row.cells[li], f"{li * imp}" + (f" / {', '.join(ids)}" if ids else ""))
+            set_cell(row.cells[li], f"{li * imp}" + (f" / {_id_ranges(ids)}" if ids else ""))
     heat = doc.para("Plot each risk from 9.1")
     if heat is not None:
         _set_para(heat, "Each risk from 9.1 is placed on the 5 by 5 grid below (likelihood across, impact up). "
@@ -1854,9 +1854,30 @@ def _render(store, report: dict, diagrams: dict, today=None, metadata=None) -> b
     _label_bare_inserts(doc)
     _move_tails_to_appendices(doc)
     _fill_toc(doc)
+    from . import landscape
+    landscape.apply(doc.d)         # wide tables and diagrams get a landscape page so they can be read
     buf = io.BytesIO()
     doc.d.save(buf)
     return buf.getvalue()
+
+
+def _id_ranges(ids, show=3):
+    """Risk IDs for a heat-map cell: runs of consecutive numbers as "R-001-51 to R-001-100", the first few runs, then a count."""
+    import re as _re
+    parsed = []
+    for i in ids:
+        m = _re.match(r"^(.*?)(\d+)$", i)
+        parsed.append((m.group(1), int(m.group(2)), len(m.group(2))) if m else (i, None, 0))
+    runs, cur = [], []
+    for item in parsed:
+        if cur and item[1] is not None and cur[-1][1] is not None and item[0] == cur[-1][0] and item[1] == cur[-1][1] + 1:
+            cur.append(item)
+        else:
+            cur = [item]
+            runs.append(cur)
+    text = [f"{r[0][0]}{r[0][1]:0{r[0][2]}d}" if len(r) == 1 else f"{r[0][0]}{r[0][1]:0{r[0][2]}d} to {r[-1][0]}{r[-1][1]:0{r[-1][2]}d}" for r in runs]
+    out = ", ".join(text[:show]) + (f" and {len(text) - show} more" if len(text) > show else "")
+    return out + (f" ({len(ids)} risks)" if len(ids) > 3 else "")
 
 
 # ── helpers for the build ───────────────────────────────────────────────────────────────────────────────────────
