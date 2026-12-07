@@ -21,6 +21,8 @@ INPUT_LABELS = {"inventory_row": "Inventory row, word for word", "documents": "D
                 "interviews": "Interview notes (role and date for each)", "logged_interfaces": "Interfaces already logged (INT IDs)",
                 "capability_list": "Capability list (shared names)", "anchors": "Reviewer anchors for scores 2 to 4, if agreed"}
 
+INPUT_SHORT = {"inventory_row": "inventory row", "documents": "documents", "interviews": "interview notes",
+               "logged_interfaces": "logged interfaces", "capability_list": "capability list", "anchors": "score anchors"}
 # (section, heading, fields). Reviewer-only fields are not listed: the register owner fills them.
 SECTIONS = [
     ("A0", "Identification and record control", ["Short name", "Application name", "Application group", "Description",
@@ -66,6 +68,48 @@ CHOICES = {
 SCORES = ["Business value score", "Technical health score", "EOL risk score", "System criticality", "Failure probability", "Failure impact"]
 HIGH_RISK_ONLY = ["Failure scenarios", "Immediate stabilization"]
 _SCORE = re.compile(r"^Proposed [1-5]$")
+LONG_FIELDS = ("Description", "Business rules in the application", "Security findings", "Technical debt", "Failure scenarios",
+               "Immediate stabilization", "Data quality issues", "Lineage of key calculations", "Pain points and manual workarounds",
+               "Business process", "Supportability", "Dependencies and sequencing", "Cloud readiness reason", "Architecture type, verified",
+               "Interfaces in and out", "Major components or modules", "Rationale for preferred option", "Options assessed",
+               "Security controls", "Authentication and authorization", "Principal data entities")
+CAP_SHORT, CAP_LONG = 300, 650      # characters a value may keep: register cells stay readable
+GUIDE = {
+    "Funds calculated or paid": "Annual dollars, state and federal, with the year, exactly as stated. Do not list thresholds, rates or limits: with no dollar amount given, Not evidenced.",
+    "Description": "Keep the inventory text if supplied; otherwise one or two plain sentences.",
+    "Technology stack": "Languages, frameworks, databases and runtimes of the files, with versions where the findings give them.",
+    "Business rules in the application": "The three to five most important rules with a code reference each; say how many more repeat.",
+    "Security controls": "Controls seen (authentication, encryption, audit logging). For a control not seen write 'Not seen in supplied files'.",
+    "Authentication and authorization": "How users sign in and what they can do. If not visible write 'Not seen in supplied files', never that it does not exist.",
+}
+# what would fill an empty field: the register owner gets this list at the end of the document
+NEEDS = {
+    "the inventory row": ["Short name", "Application name", "Application group", "Architecture type, as recorded", "Development type", "Facing",
+                          "Number of users", "Data classification", "Data protection class", "Application age band (TS)",
+                          "End of life remaining band (TS)", "Architecture band (TS)"],
+    "interviews or documents with the business and MNIT": ["MNIT support team and contacts", "Business owner", "Funding program or process",
+                                                           "Funds calculated or paid", "Processing calendar", "Regulatory dependency", "Environments",
+                                                           "Disaster recovery and continuity", "MNIT service dependencies", "Data governance (steward)",
+                                                           "Retention and backup", "Data volumes", "Reports produced", "First in production",
+                                                           "Last major update", "Key-person dependencies", "Skills availability", "Skills reason",
+                                                           "Support effort", "Student-level or personal data", "System of record for"],
+    "cost and planning data": ["Cost of ownership per year", "Cost low (ROM)", "Cost high (ROM)", "Preferred option", "Options assessed",
+                               "Rationale for preferred option", "Success metrics", "MNIT dependency reduction", "Consolidation candidates",
+                               "Overlap with other applications", "Business value score"],
+    "vendor end-of-support dates": ["Vendor support status and EOL dates", "EOL risk score"],
+}
+_INTERNAL = [
+    (re.compile(r"\(?\s*STAMPS_INPUTS\s*\(?B\)?\s*(?:was empty|empty)?\s*\)?", re.I), "the supplied inputs"),
+    (re.compile(r"\bB_not_supplied\b|\bC_lifecycle_evidence\b|\bA_per_file_findings\b"), "the inputs"),
+    (re.compile(r"\bcross_file_observations\b"), "cross-file review"),
+    (re.compile(r"\btechnology_signals\b"), "technology evidence"),
+    (re.compile(r"\bmaintainability_signals\b"), "maintainability evidence"),
+    (re.compile(r"\benvironment_coupling\b"), "environment evidence"),
+    (re.compile(r"\b(?:business_rules|data_entities)\b"), "findings"),
+    (re.compile(r"\bfindings files?(?: names?)?(?: only)?\b", re.I), "the supplied files"),
+    (re.compile(r",?\s*(?:per|under|see|by) rules? \d+(?:\s*(?:and|,)\s*\d+)*", re.I), ""),
+    (re.compile(r"(?<![\w\]])\[F\d+\]"), ""),
+]
 NEEDS_DATE_FIELDS = ("EOL risk score", "Vendor support status and EOL dates")
 _NONE = re.compile(r"^(?:None evidenced|None found|None seen|None)(?=$|[\s;:,.])[\s;:,.]*", re.I)
 _CITE = re.compile(r"\[[^\[\]:\n]{1,120}:\s*F\d+")
@@ -87,6 +131,11 @@ EVIDENCE RULES. These override everything else, including any wish to give a com
 10. Recommend a preferred option only when the evidence covers the technology, the risk and the dependencies. Cost ranges need cost evidence. Otherwise "Not evidenced".
 11. Fields marked as choices must hold exactly one listed choice, or "Not evidenced". Do not use "Not evidenced" when the input answers the field.
 12. Failure scenarios and Immediate stabilization are only for applications you rate as high risk; otherwise "Not evidenced".
+13. Write for a reader who has never seen this tool or this prompt. Never mention input section names, field names of the input, rule numbers, or words like STAMPS_INPUTS, B_not_supplied or cross_file_observations. Point to code only with [filename:F12] cites.
+14. Keep values short, because they are pasted into register cells: at most about 300 characters, or 650 for the long-text fields; use semicolon lists of at most six items and say how many more repeat. Cite the narrowest findings that support a value, at most three cites.
+15. A statement that something is not present (no authentication, no encryption) is an absence claim: write "Not seen in supplied files" and name what was checked. The coverage you were given has gaps, so an absence claim is at most As understood.
+16. A score needs at least two facts as evidence, and one sentence saying which facts place it between the anchors.
+17. Follow the guide given with a field.
 Write plain text in values, with list items separated by semicolons. Use no dashes as punctuation, no markdown and no icons.
 Return conflicts first as one line each (field, both sources, both values), then questions for the owners that would raise confidence, one line each, naming the field they fix. Do not ask about anything the input already answers. Call record_stamps_profile once."""
 
@@ -124,7 +173,7 @@ def _given(store) -> dict:
 
 
 def _payload(store) -> str:
-    fields = [{"section": s, "fields": [{"field": f, **({"choices": CHOICES[f]} if f in CHOICES else {})} for f in fields]}
+    fields = [{"section": s, "fields": [{"field": f, **({"choices": CHOICES[f]} if f in CHOICES else {}), **({"guide": GUIDE[f]} if f in GUIDE else {})} for f in fields]}
               for s, _, fields in SECTIONS]
     given = {INPUT_LABELS[k]: v for k, v in _given(store).items()}
     return ("Fill every field below that the findings and inputs support, and call record_stamps_profile once. "
@@ -186,10 +235,37 @@ def _pointer(evidence, given) -> tuple:
     return real, confirmed
 
 
+def _plain(text) -> str:
+    """Words from the tool's own internals replaced, so the document reads without knowing how it was made."""
+    for rx, rep in _INTERNAL:
+        text = rx.sub(rep, text)
+    text = re.sub(r"\[([\w.\-]+) (?:technology|maintainability|environment) evidence[^\]]*\]", r"(\1)", text)
+    return re.sub(r"\s{2,}", " ", re.sub(r"\s+([;,.])", r"\1", text)).strip(" ;,")
+
+
+def _shorten(value, cap) -> str:
+    """Whole list items up to the cap; a single long sentence is cut at a word and marked."""
+    if len(value) <= cap:
+        return value
+    items, out = value.split("; "), ""
+    for it in items:
+        nxt = f"{out}; {it}" if out else it
+        if len(nxt) > cap:
+            break
+        out = nxt
+    if out and len(items) > 1:
+        return out + f"; and {len(items) - out.count('; ') - 1} more in the assessment report"
+    cut = value[:cap].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return cut + " (continued in the assessment report)"
+
+
+_ABSENT = re.compile(r"^(?:No|Not)\b.{0,60}\b(?:visible|found|seen|present|evidenced|exist\w*)\b|\b(?:never|no (?:authentication|authorization|encryption|audit|control))\b", re.I)
+
+
 def _tidy(field, row, index, given):
     """One model row made safe: unknown citations removed, no value without a source, choices and scores held to their forms."""
-    value = re.sub(r"\s+", " ", str(row.get("value") or "")).strip()
-    evidence = ES.check_citations(re.sub(r"\s+", " ", str(row.get("evidence") or "")).strip(), index, [])
+    value = _plain(re.sub(r"\s+", " ", str(row.get("value") or "")).strip())
+    evidence = _plain(ES.check_citations(re.sub(r"\s+", " ", str(row.get("evidence") or "")).strip(), index, []))
     conf = row.get("confidence") if row.get("confidence") in CONFIDENCE else "Unknown"
     if not value or value.lower().startswith(NOT.lower()):
         return _row(NOT, evidence, "Unknown")
@@ -211,10 +287,14 @@ def _tidy(field, row, index, given):
     if field in SCORES:
         if not _SCORE.match(value):
             return _row(NOT, evidence, "Unknown")
+        if len(set(_CITE.findall(evidence))) < 2 and not any(x in evidence for x in ("Interview:", "Inventory:", "Doc:")):
+            return _row(NOT, "A score needs at least two facts as evidence", "Unknown")
         conf = "As understood" if conf == "Confirmed" else conf
     if conf == "Confirmed" and not confirming:
         conf = "As understood"                      # a document or the inventory alone cannot confirm
-    return _row(value, evidence, conf)
+    if conf == "Confirmed" and _ABSENT.search(value):
+        conf = "As understood"                      # "not visible in the supplied files" cannot be confirmed from a partial copy
+    return _row(_shorten(value, CAP_LONG if field in LONG_FIELDS else CAP_SHORT), evidence, conf)
 
 
 def _overall(rows) -> str:
@@ -227,14 +307,22 @@ def _overall(rows) -> str:
 def _derived(store, rows, files):
     """Fields the scan answers by itself; they replace the model's value, or fill an empty one, so they never depend on wording."""
     life = _lifecycle(store)
-    stack = sorted({f"{r['technology']} {r.get('version') or ''}".strip() for r in life if r.get("technology")})
-    if stack and rows["Technology stack"]["value"] == NOT:
-        rows["Technology stack"] = _row("; ".join(stack), "Scan: technology detection in " + ", ".join(sorted({r["file"] for r in life if r.get("file")})[:6]), "Confirmed")
+    langs = {}
+    for a in store.artifacts():
+        if (a.get("transcription") or "").strip() and a.get("language"):
+            langs[a["language"]] = langs.get(a["language"], 0) + 1
+    stack = [f"{k} ({v} file{'s' if v != 1 else ''})" for k, v in sorted(langs.items(), key=lambda kv: (-kv[1], kv[0]))]
+    stack += sorted({f"{r['technology']} {r.get('version') or ''}".strip() for r in life if r.get("technology")})
+    if stack:
+        rows["Technology stack"] = _row("; ".join(dict.fromkeys(stack)), "Scan: the language of each supplied file and technology detection", "Confirmed")
     if life:
         lines = [f"{r['technology']} {r.get('version') or ''}".strip() + ": "
                  + (f"{r.get('status') or 'status unknown'}, end of support {r['end_of_support']} (source: {r.get('source') or 'lifecycle data'}, retrieved {r.get('retrieved') or 'n/a'})"
                     if r.get("end_of_support") else NEEDS_DATE) for r in life]
-        rows["Vendor support status and EOL dates"] = _row("; ".join(dict.fromkeys(lines)), "Scan: technology detection and the bundled end-of-life data", "As understood")
+        text = "; ".join(dict.fromkeys(lines))
+        if NEEDS_DATE in text:
+            text += ". Where a date is needed, take the end-of-support date from the vendor's published support lifecycle for that exact version"
+        rows["Vendor support status and EOL dates"] = _row(text, "Scan: technology detection and the bundled end-of-life data", "As understood")
     rows["EOL risk score"] = _eol_score(life)
     rows["Source code location and access"] = _row(f"{len(files)} captured file{'s' if len(files) != 1 else ''}: " + ", ".join(files[:12]) + (" and more" if len(files) > 12 else "") + ". Repository and access method not evidenced.",
                                                   "Scan: files supplied to the analysis", "Confirmed")
@@ -242,6 +330,36 @@ def _derived(store, rows, files):
     used = ["Findings from the line-by-line review of " + f"{len(files)} file{'s' if len(files) != 1 else ''}"] + [INPUT_LABELS[k] for k in given]
     rows["Evidence used"] = _row("; ".join(used), "Scan: inputs to this profile", "Confirmed")
     rows["Confidence"] = _row(_overall({k: v for k, v in rows.items() if k != "Confidence"}), "The confidence most fields carry", _overall({k: v for k, v in rows.items() if k != "Confidence"}))
+
+
+def _coverage(store) -> str:
+    """What the profile rests on, in plain words, built from the scan and the saved inputs rather than from the model."""
+    from core import deepdive
+    files = sorted(a["name"] for a in store.artifacts() if (a.get("transcription") or "").strip())
+    reviewed = set(deepdive.current_reviews(store))
+    unreviewed = sorted(a["name"] for a in store.artifacts() if str(a["id"]) not in reviewed and (a.get("transcription") or "").strip())
+    gaps = []
+    for a in store.artifacts():
+        try:
+            z = deepdive.gap_zones(store, a)
+        except Exception:  # noqa: BLE001
+            z = []
+        if z:
+            gaps.append(f"{a['name']} (lines {', '.join(f'{x}-{y}' for x, y in z[:3])}{' and more' if len(z) > 3 else ''})")
+    given = _given(store)
+    out = f"Based on the line-by-line review of {len(files)} file{'s' if len(files) != 1 else ''}: " + ", ".join(files[:20]) + (" and more" if len(files) > 20 else "") + "."
+    if unreviewed:
+        out += f" Not yet reviewed: {', '.join(unreviewed[:10])}."
+    out += (" Parts of the captured copy have gaps or cut-off lines: " + "; ".join(gaps[:8]) + ". Statements near those lines are unconfirmed.") if gaps else ""
+    out += " Inputs supplied: " + (", ".join(INPUT_SHORT[k] for k in INPUT_KEYS if k in given) or "none") + "."
+    missing = [INPUT_SHORT[k] for k in INPUT_KEYS if k not in given]
+    return out + (" Not supplied: " + ", ".join(missing) + "." if missing else "")
+
+
+def empty_needs(rows) -> list:
+    """[(what would fill them, [fields still Not evidenced or Needs date])] for the register owner."""
+    return [(what, [f for f in fields if rows[f]["value"] in (NOT, NEEDS_DATE)]) for what, fields in NEEDS.items()
+            if any(rows[f]["value"] in (NOT, NEEDS_DATE) for f in fields)]
 
 
 def validate(data, store) -> dict:
@@ -266,9 +384,9 @@ def validate(data, store) -> dict:
         v = (data or {}).get(key)
         v = [v] if isinstance(v, str) else v if isinstance(v, list) else []
         return [re.sub(r"\s+", " ", x).strip() for x in v if isinstance(x, str) and x.strip()][:30]
-    return {"coverage": re.sub(r"\s+", " ", str((data or {}).get("coverage") or "")).strip(), "rows": rows,
-            "conflicts": [x for x in (ES.check_citations(x, index, []).strip() for x in lines("conflicts")) if x],
-            "questions": [x for x in (ES.check_citations(x, index, []).strip() for x in lines("questions")) if x]}
+    return {"coverage": _coverage(store), "rows": rows,
+            "conflicts": [x for x in (_plain(ES.check_citations(x, index, [])) for x in lines("conflicts")) if x],
+            "questions": [x for x in (_plain(ES.check_citations(x, index, [])) for x in lines("questions")) if x]}
 
 
 def run(store, client, model=None):

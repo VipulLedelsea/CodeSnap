@@ -59,6 +59,7 @@ def content(store):
     return {"title": "STAMPS application profile", "program": redact(store.info.get("name") or slug), "date": date,
             "draft": DRAFT_NOTE if deepdive.report_stage(store) == "draft" else "",
             "coverage": text(profile.get("coverage")), "sections": sections,
+            "needs": [(what, fields) for what, fields in SP.empty_needs(profile["rows"])],
             "conflicts": [text(x) for x in profile.get("conflicts") or []], "questions": [text(x) for x in profile.get("questions") or []]}
 
 
@@ -135,6 +136,13 @@ def docx_bytes(store):
             for cell in t.columns[i].cells:
                 cell.width = w
         doc.add_paragraph("")
+    if c["needs"]:
+        doc.add_paragraph("What would fill the empty fields", style="Heading 1")
+        doc.add_paragraph("These fields read Not evidenced or Needs date because the code cannot answer them. The inputs below would.")
+        for what, fields in c["needs"]:
+            p = doc.add_paragraph(style="List Bullet")
+            p.add_run(what[0].upper() + what[1:] + ": ").bold = True
+            p.add_run("; ".join(fields))
     doc.add_paragraph("Conflicts and questions", style="Heading 1")
     doc.add_paragraph("Conflicts").runs[0].bold = True
     for x in c["conflicts"] or ["None found in the supplied input."]:
