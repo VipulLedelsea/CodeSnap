@@ -294,7 +294,10 @@ def sor_rows(m) -> list:
         n = len(g["copies"])
         writers = g["writers"]
         plats = len(g["platforms"])
-        if n <= 1:
+        if n == 0:      # only views over a table were found (for example a CURRENT_POLICY view), so no copy of the data itself
+            seen = ", ".join(sorted({o["store"] for o in g["occ"]})) or "none"
+            sor = f"No stored copy found, only {seen}; the table it reads from was not supplied, so the owner must name the authoritative source"
+        elif n == 1:
             sor = f"{g['copies'][0]['store']}, on {g['copies'][0]['engine']}, is the only copy found; confirm it is authoritative"
         elif len(writers) == 1 and plats == 1:
             sor = f"Candidate: the copy written by {writers[0]}; not confirmed"
