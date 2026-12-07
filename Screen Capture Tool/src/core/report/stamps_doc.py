@@ -17,6 +17,18 @@ REVIEWER_NOTE = ("Fields the register owner sets are not included. Scores are pr
                  "and Unknown means the input did not support the field.")
 
 
+def _keep_ranges(value):
+    """The report's style rules without the dash change: a statute range or a date range is copied exactly as the source gives it."""
+    from core import exec_summary as ES
+    parts = re.split(r"(?<=\d)([\u2013\u2014])(?=\d)", value or "")
+    return "".join(p if i % 2 else ES.clean_style(p) for i, p in enumerate(parts))
+
+
+def _cell(value):
+    """A CSV cell that a spreadsheet will read as text, never as a formula."""
+    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+
 def content(store):
     """The profile as plain, finished text ready to lay out, or None when there is no current profile."""
     from core import deepdive
@@ -34,7 +46,7 @@ def content(store):
     def text(value):
         value = ES.plain_refs(value or "", index, limit=3)
         value = re.sub(r"\blines (\d+)-\1\b", r"line \1", value)
-        return redact(clean(ES.clean_style(value), verbatim=verbatim)).strip()
+        return redact(clean(_keep_ranges(value), verbatim=verbatim)).strip()
 
     ran = profile.get("ran_at") or ""
     try:
@@ -59,7 +71,7 @@ def csv_bytes(store):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([f for f, _ in flat])
-    w.writerow([v for _, v in flat])
+    w.writerow([_cell(v) for _, v in flat])
     return buf.getvalue().encode("utf-8-sig")
 
 
