@@ -332,6 +332,42 @@ def _derived(store, rows, files):
     rows["Confidence"] = _row(_overall({k: v for k, v in rows.items() if k != "Confidence"}), "The confidence most fields carry", _overall({k: v for k, v in rows.items() if k != "Confidence"}))
 
 
+def readiness(store) -> dict:
+    """Whether every file has been read and reviewed in full, so the document can be written. It waits, with the reasons, when a file
+    was not read yet, could not be read, changed after its review, was reviewed only as a first draft or by an older method, or has
+    a capture that needs to be redone. A completed review has read every window of its file, or it would have failed."""
+    from core import deepdive
+    dd = store.get_meta("deepdive") or {}
+    blockers, files, lines = [], 0, 0
+    for a in store.artifacts():
+        text = a.get("transcription") or ""
+        if a.get("artifact_type") in ("ui_screen", "document"):
+            continue
+        if not text.strip():
+            if a.get("status") in ("captured", "failed"):
+                blockers.append(f"{a['name']} has no readable text yet")
+            continue
+        files += 1
+        lines += len(text.split("\n"))
+        r = dd.get(str(a["id"]))
+        if a.get("status") == "captured":
+            blockers.append(f"{a['name']} has not been read yet")
+        elif a.get("status") == "failed":
+            blockers.append(f"{a['name']} could not be read")
+        elif not r:
+            blockers.append(f"{a['name']} has not been reviewed line by line")
+        elif r.get("hash") != deepdive._hash(text):
+            blockers.append(f"{a['name']} changed after its review")
+        elif r.get("prompt_version") != deepdive.PROMPT_VERSION:
+            blockers.append(f"{a['name']} was reviewed with an older method")
+        elif r.get("stage") == "draft":
+            blockers.append(f"{a['name']} has only a first-pass review")
+    blockers += [f"{r['name']} needs to be captured again" for r in deepdive.rescan_requests(store)]
+    if not files:
+        blockers.append("no files have been captured")
+    return {"ready": not blockers, "blockers": list(dict.fromkeys(blockers)), "files": files, "lines": lines}
+
+
 def _coverage(store) -> str:
     """What the profile rests on, in plain words, built from the scan and the saved inputs rather than from the model."""
     from core import deepdive
@@ -347,7 +383,19 @@ def _coverage(store) -> str:
         if z:
             gaps.append(f"{a['name']} (lines {', '.join(f'{x}-{y}' for x, y in z[:3])}{' and more' if len(z) > 3 else ''})")
     given = _given(store)
-    out = f"Based on the line-by-line review of {len(files)} file{'s' if len(files) != 1 else ''}: " + ", ".join(files[:20]) + (" and more" if len(files) > 20 else "") + "."
+    counts = {a["name"]: len((a.get("transcription") or "").split("\n")) for a in store.artifacts() if (a.get("transcription") or "").strip()}
+    out = (f"Based on a complete line-by-line review: all {sum(counts.values()):,} lines of {len(files)} file{'s' if len(files) != 1 else ''} were read. "
+           + ", ".join(f"{n} ({counts[n]:,} lines)" for n in files[:20]) + (" and more" if len(files) > 20 else "") + ".")
+    uncited = []
+    reviews = deepdive.current_reviews(store)
+    for a in store.artifacts():
+        r = reviews.get(str(a["id"]))
+        if r and (a.get("transcription") or "").strip():
+            runs = deepdive.uncovered(a["transcription"], r.get("facts") or [])
+            if runs:
+                uncited.append(f"{a['name']} ({', '.join(runs[:3])}{' and more' if len(runs) > 3 else ''})")
+    if uncited:
+        out += " Code lines that were read but that no finding cites: " + "; ".join(uncited[:8]) + "."
     if unreviewed:
         out += f" Not yet reviewed: {', '.join(unreviewed[:10])}."
     out += (" Parts of the captured copy have gaps or cut-off lines: " + "; ".join(gaps[:8]) + ". Statements near those lines are unconfirmed.") if gaps else ""
@@ -395,6 +443,11 @@ def run(store, client, model=None):
     model = model or pipeline.FINAL_MODEL
     if not ES.finding_index(store):
         return None
+    ready = readiness(store)
+    if not ready["ready"]:
+        store.set_meta("togaf_waiting", ready["blockers"])
+        raise ValueError("The TOGAF document waits until every file is read and reviewed in full: " + "; ".join(ready["blockers"][:6]))
+    store.set_meta("togaf_waiting", [])
     payload = _payload(store)
     data = None
     for attempt in (1, 2):
@@ -418,4 +471,4 @@ def current(store):
     saved = store.get_meta("stamps_profile")
     if not saved or not saved.get("rows") or saved.get("inputs_hash") != inputs_hash(store):
         return None
-    return saved
+    return saved if readiness(store)["ready"] else None

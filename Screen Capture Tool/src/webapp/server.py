@@ -1310,8 +1310,11 @@ def api_program_togaf_document(slug: str, fmt: str):
     with _open_program(slug) as store:
         body = stamps_doc.csv_bytes(store) if fmt == "csv" else stamps_doc.docx_bytes(store)
         if body is None:
-            return JSONResponse({"error": "The TOGAF document is not ready. It is written in the final stage of the analysis, "
-                                          "and is rewritten whenever the findings or its inputs change."}, status_code=409)
+            from core import stamps_profile as SP
+            wait = SP.readiness(store)
+            why = ("It is written only after every file is read and reviewed in full. Still waiting: " + "; ".join(wait["blockers"][:6]) + "."
+                   if not wait["ready"] else "It is written in the final stage of the analysis, and is rewritten whenever the findings or its inputs change.")
+            return JSONResponse({"error": "The TOGAF document is not ready. " + why}, status_code=409)
     if fmt == "pdf":
         body = rep.pdf_from_docx(body)
         if body is None:
