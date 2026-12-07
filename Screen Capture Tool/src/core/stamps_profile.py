@@ -66,6 +66,8 @@ CHOICES = {
 SCORES = ["Business value score", "Technical health score", "EOL risk score", "System criticality", "Failure probability", "Failure impact"]
 HIGH_RISK_ONLY = ["Failure scenarios", "Immediate stabilization"]
 _SCORE = re.compile(r"^Proposed [1-5]$")
+NEEDS_DATE_FIELDS = ("EOL risk score", "Vendor support status and EOL dates")
+_NONE = re.compile(r"^(?:None evidenced|None found|None seen|None)(?=$|[\s;:,.])[\s;:,.]*", re.I)
 _CITE = re.compile(r"\[[^\[\]:\n]{1,120}:\s*F\d+")
 MAX_INPUT = 60000          # characters kept per input; more would crowd the findings out of the prompt
 
@@ -192,11 +194,17 @@ def _tidy(field, row, index, given):
     if not value or value.lower().startswith(NOT.lower()):
         return _row(NOT, evidence, "Unknown")
     if value == NEEDS_DATE or value.startswith(NEEDS_DATE + "."):
+        if field not in NEEDS_DATE_FIELDS:          # "Needs date" answers an end-of-life question only; the age and band fields copy the inventory
+            return _row(NOT, evidence, "Unknown")
         return _row(value, evidence, "Unknown")
+    m = _NONE.match(value)
+    if m:                                           # absence is "Not seen in supplied files", never "none"
+        rest = value[m.end():].strip()
+        value = "Not seen in supplied files" + (f"; {rest}" if rest else "")
     real, confirming = _pointer(evidence, given)
     if not real:
         return _row(NOT, "No source that was supplied backs this value", "Unknown")
-    if value.startswith("Not seen"):
+    if value.startswith("Not seen") and ";" not in value:
         return _row(value, evidence, "Unknown")
     if field in CHOICES and value.rstrip(".") not in CHOICES[field]:
         return _row(NOT, f"The model's value was not one of the allowed choices: {value[:80]}", "Unknown")
@@ -210,8 +218,10 @@ def _tidy(field, row, index, given):
 
 
 def _overall(rows) -> str:
-    counts = {c: sum(1 for r in rows.values() if r["confidence"] == c) for c in CONFIDENCE}
-    return max(CONFIDENCE, key=lambda c: (counts[c], -CONFIDENCE.index(c))) if any(counts.values()) else "Unknown"
+    """The level most of the filled fields carry; fields left as Not evidenced do not vote. A tie goes to the less certain level."""
+    filled = [r for r in rows.values() if r["value"] not in (NOT, NEEDS_DATE)]
+    counts = {c: sum(1 for r in filled if r["confidence"] == c) for c in CONFIDENCE}
+    return max(CONFIDENCE, key=lambda c: (counts[c], CONFIDENCE.index(c))) if filled else "Unknown"
 
 
 def _derived(store, rows, files):
