@@ -156,6 +156,12 @@ def _run_staged(store, client, progress=None, report=True) -> dict:
             exec_summary.run(store, client, model=FINAL_MODEL)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"executive summary: {type(exc).__name__}: {exc}"[:240])
+        _say(store, 5, "writing the TOGAF document")
+        try:
+            from core import stamps_profile
+            stamps_profile.run(store, client, model=FINAL_MODEL)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"TOGAF document: {type(exc).__name__}: {exc}"[:240])
     final_pkg = None
     if report:
         _say(store, 6, "building the final report")

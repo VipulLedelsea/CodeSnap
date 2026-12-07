@@ -1300,6 +1300,44 @@ def api_program_executive_summary(slug: str, fmt: str):
                     headers={"Content-Disposition": f'attachment; filename="{slug}_executive_summary.{fmt}"'})
 
 
+@app.get("/api/programs/{slug}/togaf-document.{fmt}")
+def api_program_togaf_document(slug: str, fmt: str):
+    """The TOGAF document as its own Word, PDF or CSV file, built from the saved profile while it still matches the findings."""
+    from core import report as rep
+    from core.report import stamps_doc
+    if fmt not in ("docx", "pdf", "csv"):
+        raise HTTPException(status_code=404, detail="Use docx, pdf or csv.")
+    with _open_program(slug) as store:
+        body = stamps_doc.csv_bytes(store) if fmt == "csv" else stamps_doc.docx_bytes(store)
+        if body is None:
+            from core import stamps_profile as SP
+            wait = SP.readiness(store)
+            why = ("It is written only after every file is read and reviewed in full. Still waiting: " + "; ".join(wait["blockers"][:6]) + "."
+                   if not wait["ready"] else "It is written in the final stage of the analysis, and is rewritten whenever the findings or its inputs change.")
+            return JSONResponse({"error": "The TOGAF document is not ready. " + why}, status_code=409)
+    if fmt == "pdf":
+        body = rep.pdf_from_docx(body)
+        if body is None:
+            return JSONResponse({"error": rep.PDF_MISSING}, status_code=501)
+    media = {"pdf": "application/pdf", "csv": "text/csv; charset=utf-8",
+             "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[fmt]
+    return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{slug}_togaf_document.{fmt}"'})
+
+
+@app.get("/api/programs/{slug}/togaf-inputs")
+def api_stamps_inputs(slug: str):
+    from core import stamps_profile as SP
+    with _open_program(slug) as store:
+        return {"fields": [{"key": k, "label": SP.INPUT_LABELS[k]} for k in SP.INPUT_KEYS], "values": SP.inputs_saved(store)}
+
+
+@app.post("/api/programs/{slug}/togaf-inputs")
+def api_stamps_inputs_save(slug: str, payload: dict = Body(...)):
+    from core import stamps_profile as SP
+    with _open_program(slug) as store:
+        return {"ok": True, "values": SP.save_inputs(store, payload or {})}
+
+
 @app.get("/api/programs/{slug}/report-settings")
 def api_report_settings(slug: str):
     from core.report.settings import BUSINESS_KEYS, FIELDS, get

@@ -95,6 +95,7 @@ def _step_table():
                               ("core.report_review", (("SYSTEM", "report_reread"), ("PROGRAM_SYSTEM", "report_reread"))),
                               ("core.report_consistency", (("SYSTEM", "report_consistency"),)),
                               ("core.exec_summary", (("SYSTEM", "exec_summary"),)),
+                              ("core.stamps_profile", (("SYSTEM", "stamps_profile"),)),
                               ("core.feedback", (("SYSTEM", "interpret_correction"),))):
             try:
                 import importlib
