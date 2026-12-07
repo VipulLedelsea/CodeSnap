@@ -7,7 +7,7 @@ from core.diagrams import all_diagrams, drawio, vsdx
 from . import html
 from .content import build
 
-REPORT_REVISION = "2026-10-07-folder-review-v45"
+REPORT_REVISION = "2026-12-07-stamps-profile-v46"
 
 
 def _redactor(store):
@@ -105,8 +105,20 @@ def package(store, **kw) -> dict:
         summary_pdf = pdf_from_docx(summary) if kw.get("pdf", True) else None
         if summary_pdf:
             files[f"{slug}_executive_summary.pdf"] = summary_pdf
+    from . import stamps_doc
+    stamps = stamps_doc.docx_bytes(store)           # the STAMPS profile is its own set of files too: Word, PDF and a one-row CSV
+    stamps_pdf = None
+    if stamps:
+        files[f"{slug}_stamps_profile.docx"] = stamps
+        files[f"{slug}_stamps_profile.csv"] = stamps_doc.csv_bytes(store)
+        stamps_pdf = pdf_from_docx(stamps) if kw.get("pdf", True) else None
+        if stamps_pdf:
+            files[f"{slug}_stamps_profile.pdf"] = stamps_pdf
     out = store.exports_dir / "report"
     out.mkdir(parents=True, exist_ok=True)
+    for ext, have in (("docx", stamps), ("csv", stamps), ("pdf", stamps_pdf)):
+        if not have:
+            (out / f"{slug}_stamps_profile.{ext}").unlink(missing_ok=True)
     if not pdf:
         (out / f"{slug}_assessment_report.pdf").unlink(missing_ok=True)
     if not summary:
