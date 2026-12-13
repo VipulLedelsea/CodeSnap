@@ -98,7 +98,9 @@ def run_staged(store, client, progress=None, report=True) -> dict:
         res = _run_staged(store, client, progress, report)
     except BaseException:
         raise
-    _job(store, "done" if res["complete"] else "partial", errors=len(res["errors"]), error_text=res["errors"][:4], stage=None)
+    from core import usage
+    _job(store, "done" if res["complete"] else "partial", errors=len(res["errors"]), error_text=res["errors"][:4], stage=None,
+         flight=usage.flight_stats())      # peak calls in flight, time spent waiting for a slot, rate-limit refusals
     try:
         from core.notify import notify
         notify("CodeSnap", "Your report is ready." if res["complete"] else "Analysis finished with some files unfinished.")

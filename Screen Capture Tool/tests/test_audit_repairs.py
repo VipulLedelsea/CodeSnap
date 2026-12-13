@@ -361,6 +361,7 @@ def test_usage_is_durable_before_failure_and_deduplicated(store):
     assert len(store.runs()) == 1
     assert store.usage()['cost'] == client.tracker.total_cost
     store.set_meta('budget_usd', store.usage()['cost'])
+    client.tracker.budget._passed_at = 0.0      # a passing check is trusted for 2 seconds; a budget set now applies after that
     from core.usage import BudgetExceeded
     with pytest.raises(BudgetExceeded):
         client.messages.create(model='claude-sonnet-5')

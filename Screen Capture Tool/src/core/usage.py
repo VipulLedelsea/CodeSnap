@@ -1,3 +1,4 @@
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 import time
@@ -249,6 +250,61 @@ def summarize(records) -> dict:
     return out
 
 
+# ── one limit on live calls in flight ───────────────────────────────────────────────────────────────────────────
+# Files, windows and checks each run in their own thread pool, so their worker counts multiply. This caps the total, whatever
+# the pools add up to, so the workers can be set high without sending more calls at once than the account's rate limits allow.
+# Measured on the account: 10,000 requests, 10M input and 2M output tokens a minute. A review call is about 10k in and 4k out,
+# so output tokens bind first, at roughly 100 calls in flight; 64 leaves comfortable room. Batch calls wait for their batch
+# instead of holding a connection, so they are not counted.
+def max_inflight() -> int:
+    return max(1, int(os.environ.get("CODESNAP_MAX_INFLIGHT", "64")))
+
+
+class FlightGate:
+    def __init__(self):
+        self._lock = threading.Condition()
+        self.limit = None
+        self.active = self.peak = self.rate_limited = self.calls = 0
+        self.waited = 0.0
+
+    def enter(self):
+        began = time.monotonic()
+        with self._lock:
+            limit = self.limit = max_inflight()
+            while self.active >= limit:
+                self._lock.wait(1.0)
+                limit = self.limit = max_inflight()
+            self.active += 1
+            self.calls += 1
+            self.peak = max(self.peak, self.active)
+            self.waited += time.monotonic() - began
+
+    def leave(self, error=None):
+        with self._lock:
+            self.active = max(0, self.active - 1)
+            if error is not None and type(error).__name__ == "RateLimitError":
+                self.rate_limited += 1
+            self._lock.notify()
+
+    def stats(self) -> dict:
+        with self._lock:
+            return {"cap": self.limit or max_inflight(), "peak_in_flight": self.peak, "calls": self.calls,
+                    "seconds_waiting_for_a_slot": round(self.waited), "rate_limited": self.rate_limited}
+
+    def reset(self):
+        with self._lock:
+            self.peak = self.active
+            self.calls = self.rate_limited = 0
+            self.waited = 0.0
+
+
+FLIGHT = FlightGate()
+
+
+def flight_stats() -> dict:
+    return FLIGHT.stats()
+
+
 class _TrackedMessages:
     def __init__(self, messages, tracker):
         self._messages = messages
@@ -263,13 +319,21 @@ class _TrackedMessages:
         step = step_for(kwargs.get("system"))
         from core.promptguard import guard_request
         kwargs = cached_request(guard_request(kwargs))
+        live = not getattr(self._messages, "is_batch", False)
+        if live:
+            FLIGHT.enter()
+        failure = None
         try:
             with capture_gate.bound(getattr(self._tracker.budget, "program", None)):
                 msg = self._messages.create(**kwargs)
         except Exception as exc:
+            failure = exc
             self._tracker.record(step, kwargs.get("model"), None, int((time.monotonic() - began) * 1000),
                                  ok=False, error=f"{type(exc).__name__}: {exc}")
             raise
+        finally:
+            if live:
+                FLIGHT.leave(failure)
         record = self._tracker.record(step, getattr(msg, "model", None) or kwargs.get("model"), getattr(msg, "usage", None),
                              int((time.monotonic() - began) * 1000), discount=0.5 if getattr(self._messages, "is_batch", False) and not getattr(msg, "_codesnap_live", False) else 1.0,
                              ok=getattr(msg, "stop_reason", None) != "max_tokens",
@@ -338,14 +402,21 @@ class TrackedClient:
 
 class SavedBudget:
     """Check durable spending before every call, including calls made by another worker."""
+    FRESH_FOR = 2.0      # seconds a passing check is trusted; every call used to open the program database, which is slow with many in flight
+
     def __init__(self, program):
         self.program = program
+        self._passed_at = 0.0
 
     def check(self, tracker):
+        if time.monotonic() - self._passed_at < self.FRESH_FOR:
+            return
         from core.model import ProgramStore
         with ProgramStore.open(self.program) as store:
             limit = program_budget(store)
             spent = store.usage()["cost"]
+        if not limit or spent < 0.9 * limit:      # near the budget every call is checked, so the limit is never overshot by a cached pass
+            self._passed_at = time.monotonic()
         if limit and spent >= limit:
             raise BudgetExceeded(f"API budget reached: ${spent:.2f} of ${limit:.2f} spent on this program.")
 
