@@ -205,7 +205,12 @@ def _apply_llm(store, artifact_id, artifact, code, structure):
     return counts
 
 
+RELINK_DEFERRED = False   # set while many files are read at once: the caller links the whole program once at the end
+
+
 def _relink(store):
+    if RELINK_DEFERRED:
+        return None
     from .linker import link_program
     try:
         return link_program(store)

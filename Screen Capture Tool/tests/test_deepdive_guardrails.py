@@ -144,6 +144,7 @@ def _timeouts(times):
 
 def test_a_failure_during_a_run_is_recorded_and_the_rest_continue(store, monkeypatch):
     monkeypatch.setattr(DD.time, "sleep", lambda s: None)
+    monkeypatch.setenv("CODESNAP_DEEP_WORKERS", "1")   # the fake client times out on its first two calls: files must go one at a time
     a, b = art(store, "AIDINQ.cbl"), art(store, "AIDDBD.asm")
     client = _timeouts(2)({"purpose": "DBD.", "facts": [fact("Defines segment DISTRICT", [4, 4], "SEGM  NAME=DISTRICT", cat="data_read")]},
                           {"verdicts": [{"id": 1, "verdict": "supported"}]})

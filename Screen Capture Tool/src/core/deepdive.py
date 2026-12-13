@@ -664,7 +664,7 @@ def _window_cache_clear(store, art_id):
 def window_workers():
     """How many windows of one file are in flight at once. In batch mode every call waits for its batch, so they all go together."""
     batch = os.environ.get("CODESNAP_BATCH", "0").lower() in ("1", "true", "on", "yes")
-    return max(1, int(os.environ.get("CODESNAP_WINDOW_WORKERS", "40" if batch else "6")))
+    return max(1, int(os.environ.get("CODESNAP_WINDOW_WORKERS", "40" if batch else "12")))
 
 
 def _twice(fn):
@@ -1320,7 +1320,7 @@ def run(store, client, artifact_ids=None, progress=None, force=False, program=Tr
             with _META_LOCK:
                 _set_active(store, a["id"], False)
 
-    workers = max(1, min(len(todo), int(os.environ.get("CODESNAP_DEEP_WORKERS", "40" if os.environ.get("CODESNAP_BATCH", "0").lower() in ("1", "true", "on", "yes") else "5"))))
+    workers = max(1, min(len(todo), int(os.environ.get("CODESNAP_DEEP_WORKERS", "40" if os.environ.get("CODESNAP_BATCH", "0").lower() in ("1", "true", "on", "yes") else "16"))))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for a, res, err in pool.map(one, todo) if workers == 1 else (f.result() for f in as_completed(
                 [pool.submit(one, a) for a in todo])):

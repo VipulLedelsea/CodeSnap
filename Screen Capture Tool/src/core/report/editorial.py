@@ -354,10 +354,13 @@ def _add_appendices(doc, overflow, evidence_rows):
     on, with file and lines."""
     from core.report import template_docx as TD
     document = doc.d
-    if not overflow and not evidence_rows:
+    inventory = getattr(doc, "inventory", None) or []
+    if not overflow and not evidence_rows and not inventory:
         return
     listed = next((p for p in document.paragraphs if p.text.startswith("Appendix G:")), None)
-    for letter, text, wanted in (("I", "Appendix I: Evidence for the key findings (Section 1.2)", bool(evidence_rows)),
+    letter_files = chr(ord("H") + bool(overflow) + bool(evidence_rows))   # the next free appendix letter
+    for letter, text, wanted in ((letter_files, f"Appendix {letter_files}: Files in the supplied folder and how each was handled", bool(inventory)),
+                                 ("I", "Appendix I: Evidence for the key findings (Section 1.2)", bool(evidence_rows)),
                                  ("H", "Appendix H: Further register entries (Sections 5.1, 7.3 and 9.1)", bool(overflow))):
         if listed is not None and wanted:
             el = deepcopy(listed._p)
@@ -376,6 +379,30 @@ def _add_appendices(doc, overflow, evidence_rows):
         document.add_paragraph("Appendix I. Evidence for the key findings (Section 1.2)", "Heading 1").paragraph_format.page_break_before = True
         anchor = document.add_paragraph("Each statement in the key findings rests on the review findings below.")
         TD._table_after(doc, doc.table_proto, anchor._p, ["File", "Lines", "Type", "Finding"], evidence_rows)
+    if inventory:
+        _inventory_appendix(doc, inventory, letter_files)
+
+
+def _size_text(n) -> str:
+    n = int(n or 0)
+    return f"{n / 1_000_000:.1f} MB" if n >= 1_000_000 else (f"{max(1, round(n / 1000))} KB" if n else "0 KB")
+
+
+def _inventory_appendix(doc, inventories, letter):
+    """Every file in the supplied folder is accounted for: how many the review read, and each group it did not, with what it is
+    and why. Nothing is dropped without being listed."""
+    from core.report import template_docx as TD
+    document = doc.d
+    document.add_paragraph(f"Appendix {letter}. Files in the supplied folder and how each was handled", "Heading 1").paragraph_format.page_break_before = True
+    for inv in inventories:
+        anchor = document.add_paragraph(
+            f"Folder {inv.get('root', '')}: {inv.get('total', 0)} files in all. {inv.get('analysed', 0)} were read and reviewed. "
+            f"{inv.get('not_analysed', 0)} were not, because they hold no reviewable text or are generated or third-party content. "
+            f"Each group is listed with the reason.")
+        data = [[g["folder"], g["kind"], str(g["files"]), _size_text(g["bytes"]), g["reason"]] for g in inv.get("groups", [])]
+        if data:
+            table = TD._table_after(doc, doc.table_proto, anchor._p, ["Folder", "What it is", "Files", "Size", "Why it was not analysed"], data)
+            TD._col_widths(table, [2.0, 1.2, .5, .6, 2.7])
 
 
 

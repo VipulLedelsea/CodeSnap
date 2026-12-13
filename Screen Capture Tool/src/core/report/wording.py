@@ -85,11 +85,26 @@ def humanize(text: str) -> str:
     return re.sub(r"(?<=\S)  +(?=\S)", " ", text)
 
 
-def clean(text: str, verbatim=()) -> str:
+_PROTECT_CACHE = {}
+
+
+def _protect(verbatim):
+    """The protected phrases as (set, compiled splitter), built once per list however many strings are cleaned with it."""
+    key = id(verbatim)
+    hit = _PROTECT_CACHE.get(key)
+    if hit is not None and hit[0] is verbatim and hit[1] == len(verbatim):
+        return hit[2], hit[3]
     protected = sorted({value for value in verbatim if value}, key=len, reverse=True)
-    if protected:
-        pattern = "(" + "|".join(re.escape(value) for value in protected) + ")"
-        return "".join(part if part in protected else clean(part) for part in re.split(pattern, text))
+    pattern = re.compile("(" + "|".join(re.escape(value) for value in protected) + ")") if protected else None
+    _PROTECT_CACHE.clear()
+    _PROTECT_CACHE[key] = (verbatim, len(verbatim), set(protected), pattern)
+    return set(protected), pattern
+
+
+def clean(text: str, verbatim=()) -> str:
+    protected, pattern = _protect(verbatim) if verbatim else (None, None)
+    if pattern is not None:
+        return "".join(part if part in protected else clean(part) for part in pattern.split(text))
     for rx, rep in _COMPILED:
         text = rx.sub(rep, text)
     return humanize(text)
