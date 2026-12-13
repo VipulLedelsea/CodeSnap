@@ -61,6 +61,13 @@
         </div>
         <div id="startSlotReview"></div>
         <div class="folder-card" id="folderCard" style="display:none">
+          <div class="mode-pick" id="modePick">
+            <div class="seg-toggle" id="modeSeg">
+              <button class="seg-opt" data-batch="1" type="button">Batch</button>
+              <button class="seg-opt" data-batch="0" type="button">Instant</button>
+            </div>
+            <span class="project-hint" id="modeNote"></span>
+          </div>
           <p style="font-size:13px;color:var(--muted);margin:12px 0 8px">Give CodeSnap the folder that holds the code. It reads the files directly, so nothing is captured from the screen and nothing needs checking against screenshots. The rest of the review is the same.</p>
           <div class="prog-new" style="display:flex">
             <input type="text" id="folderPath" placeholder="/path/to/the/code/folder" spellcheck="false">

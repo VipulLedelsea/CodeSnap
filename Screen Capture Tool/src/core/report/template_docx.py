@@ -1831,6 +1831,7 @@ def _render(store, report: dict, diagrams: dict, today=None, metadata=None) -> b
         metadata.update(verdict=v, final=final, blocking=[item[0] for item in blocking])
     _glossary(doc)
     _quality_appendix(doc, T, store)
+    doc.inventory = store.get_meta("folder_inventory") or []   # listed in the last appendix by editorial
     _header_footer(doc, name)
     cp = doc.d.core_properties
     cp.author = cp.last_modified_by = s["prepared_by"]
@@ -2006,18 +2007,26 @@ from core.model.runtime_names import is_runtime  # noqa: E402
 def _missing(cov, arts) -> list:
     """Every referenced component that was not provided, once, leaving out routines defined in a provided file."""
     text = "\n".join(x.get("transcription") or "" for x in arts)
+    lowered = text.lower()                  # a name that is not in the text at all cannot match any of the patterns below
+    has_jcl = any((a.get('name') or '').lower().endswith('.jcl') for a in arts)
+    defined = set()                         # every name a provided file defines (RPG subroutine, COBOL paragraph, Basic Sub, Python def), found in one pass
+    for m_ in re.finditer(r"\bBEGSR\s+([^\s]+)|([^\s]+)\s+BEGSR\b|^\s*\d*\s+([^\s.]+)\.\s*$|\bSub\s+([^\s(]+)|\bdef\s+([^\s(]+)", text, re.M | re.I):
+        for g_ in m_.groups():
+            if g_:
+                defined.add(g_.lower())
     out, seen = [], set()
     for m in cov.get("missing") or []:
         if m["category"] != "missing_code" or m["name"] in seen:
             continue
         n = re.escape(m["name"])
+        present = m["name"].lower() in lowered
         if is_runtime(m["name"], m.get("kind") or ""):
             continue  # a standard-library or runtime module ships with the language; it is not missing application source
         if m['name'].upper() in ('IEFBR14', 'IEBGENER'):
             continue  # IBM utilities are runtime dependencies, not missing custom source.
-        if any((a.get('name') or '').lower().endswith('.jcl') for a in arts) and not re.search(rf'(?<![\w-]){n}(?![\w-])', text, re.I):
+        if has_jcl and (not present or not re.search(rf'(?<![\w-]){n}(?![\w-])', text, re.I)):
             continue  # A stale parser placeholder cannot establish a missing component.
-        if re.search(rf"\b{n}\s+BEGSR\b|\bBEGSR\s+{n}\b|^\s*\d*\s+{n}\.\s*$|\bSub\s+{n}\b|\bdef\s+{n}\b", text, re.M | re.I):
+        if present and m["name"].lower() in defined:
             continue
         seen.add(m["name"])
         out.append(m)
@@ -2431,6 +2440,11 @@ def _quality_appendix(doc, tables, store):
                 anchor = doc.new_para(item, anchor, bullet=True)._p
         else:
             anchor = doc.new_para(block['text'], anchor)._p
+
+
+def _size_text(n) -> str:
+    n = int(n or 0)
+    return f"{n / 1_000_000:.1f} MB" if n >= 1_000_000 else (f"{max(1, round(n / 1000))} KB" if n else "0 KB")
 
 
 def _glossary(doc):

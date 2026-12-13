@@ -831,16 +831,32 @@ checkPermissions();
 
 
 // ── Settings: batch processing (saved; the app opens in this mode) ────────────
-(async function loadBatchSetting() {
-  const box = $("setBatch"); if (!box) return;
-  try { box.checked = !!(await (await fetch("/api/settings")).json()).batch; } catch (e) { return; }
-  box.addEventListener("change", async () => {
-    try {
-      const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batch: box.checked }) });
-      box.checked = !!(await r.json()).batch;
-      toast(box.checked ? "Batch processing on: half price, results take longer." : "Batch processing off: results come back quickly at full price.");
-    } catch (e) { toast("Couldn't save that setting."); box.checked = !box.checked; }
-  });
+// One saved choice, shown in two places: the Settings switch and the Batch / Instant control on the folder page.
+const BATCH_NOTE = {
+  true: "Batch: half price, results take longer. Best for large folders when you can wait.",
+  false: "Instant: replies right away at full price (about twice the cost). Best when you are short on time.",
+};
+function showBatchMode(on) {
+  const box = $("setBatch"); if (box) box.checked = !!on;
+  document.querySelectorAll("#modeSeg .seg-opt").forEach(b => b.classList.toggle("active", (b.dataset.batch === "1") === !!on));
+  const note = $("modeNote"); if (note) note.textContent = BATCH_NOTE[!!on] + " Applies to jobs you start next; one already running keeps its mode.";
+}
+async function saveBatchMode(on) {
+  try {
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batch: !!on }) });
+    const now = !!(await r.json()).batch;
+    showBatchMode(now);
+    toast(now ? "Batch processing on: half price, results take longer." : "Instant mode on: results come back quickly at full price.");
+  } catch (e) { toast("Couldn't save that setting."); loadBatchMode(); }
+}
+async function loadBatchMode() {
+  try { showBatchMode(!!(await (await fetch("/api/settings")).json()).batch); } catch (e) { /* leave the controls as they are */ }
+}
+(function wireBatchMode() {
+  const box = $("setBatch");
+  if (box) box.addEventListener("change", () => saveBatchMode(box.checked));
+  document.querySelectorAll("#modeSeg .seg-opt").forEach(b => b.addEventListener("click", () => saveBatchMode(b.dataset.batch === "1")));
+  loadBatchMode();
 })();
 
 (async function loadTopSetting() {

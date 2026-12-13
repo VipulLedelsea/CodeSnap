@@ -805,3 +805,7 @@ body.dark .settings-about code{ background:rgba(255,255,255,.08); }
 
 .prog-attn{ font-size:13px; margin:8px 0; padding:10px 12px; border-radius:10px; background:rgba(190,110,74,.12); color:var(--ink,#2B2622); }
 .prog-attn .btn-link{ margin-left:8px; }
+
+/* Batch / Instant choice on the folder page */
+.mode-pick{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:12px 0 0; }
+.mode-pick .project-hint{ margin:0; }
