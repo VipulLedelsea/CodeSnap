@@ -207,7 +207,7 @@ def add_folder_files(store, folder, progress=None) -> dict:
 def structure_workers() -> int:
     """How many files are read at once. Batch mode waits for its batch and instant mode for each reply, so both run many together."""
     import os
-    return max(1, int(os.environ.get("CODESNAP_STRUCTURE_WORKERS", "24")))
+    return max(1, int(os.environ.get("CODESNAP_STRUCTURE_WORKERS", "64")))
 
 
 def structure_files(store, client, names, progress=None) -> int:

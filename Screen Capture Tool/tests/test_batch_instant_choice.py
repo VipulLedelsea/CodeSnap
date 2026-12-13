@@ -48,3 +48,11 @@ def test_a_worker_count_set_by_hand_still_wins(monkeypatch):
     monkeypatch.setenv("CODESNAP_WINDOW_WORKERS", "2")
     assert folder_import.structure_workers() == 3
     assert deepdive.window_workers() == 2
+
+
+def test_instant_defaults_use_the_room_the_rate_limits_allow(monkeypatch):
+    from core import deepdive
+    from core.model import folder_import
+    for name in ("CODESNAP_STRUCTURE_WORKERS", "CODESNAP_WINDOW_WORKERS", "CODESNAP_DEEP_WORKERS", "CODESNAP_BATCH"):
+        monkeypatch.delenv(name, raising=False)
+    assert folder_import.structure_workers() == 64 and deepdive.window_workers() == 16
