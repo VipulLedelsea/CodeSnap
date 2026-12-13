@@ -74,7 +74,7 @@ def summary(store):
     from core import deepdive
     benchmark = current_benchmark(store)
     arts = store.artifacts()
-    source = [a for a in arts if a.get('artifact_type') not in ('ui_screen', 'document')]
+    source = [a for a in arts if a.get('artifact_type') not in ('ui_screen', 'document', 'library')]
     reviewed = deepdive.current_reviews(store)
     blockers = [r['name'] + ': ' + '; '.join(deepdive.report_reason(i) for i in r['issues'])
                 for r in deepdive.rescan_requests(store)]

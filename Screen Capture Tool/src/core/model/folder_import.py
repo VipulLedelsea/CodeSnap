@@ -9,6 +9,7 @@ from pathlib import Path
 from core.technology_support import EXTENSIONS
 from core.validate import check_code_text
 
+from . import libraries
 from .ingest import artifact_type_for, ingest_artifact, validation_from_errors
 
 SKIP_DIRS = {".git", ".svn", ".hg", ".idea", ".vscode", "node_modules", "venv", ".venv", "__pycache__", "build", "dist",
@@ -112,7 +113,7 @@ def _file_kind(path: Path, why: str) -> tuple:
     return "binary file", "binary content that cannot be read as text"
 
 
-def build_inventory(root, analysed: set, unreadable: set) -> dict:
+def build_inventory(root, analysed: set, unreadable: set, libraries: dict | None = None) -> dict:
     """Account for every file under the folder: how many were analysed, and each group that was not with its reason.
     Nothing is dropped silently: this is what the report lists in its appendix."""
     root = Path(root)
@@ -132,6 +133,17 @@ def build_inventory(root, analysed: set, unreadable: set) -> dict:
             analysed_n += 1
             continue
         in_skipped_dir = [part for part in parts[:-1] if part in SKIP_DIRS]
+        if rel in (libraries or {}):
+            lib = libraries[rel]
+            label = lib["name"] + (f" {lib['version']}" if lib.get("version") else "")
+            g = groups.setdefault((str(Path(rel).parent) if len(parts) > 1 else "(top folder)", "third-party library"),
+                                  {"folder": "/".join(parts[:-1]) or "(top folder)", "kind": "third-party library", "files": 0,
+                                   "bytes": 0, "names": []})
+            g["files"] += 1
+            g["bytes"] += size
+            if label not in g["names"]:
+                g["names"].append(label)
+            continue
         if in_skipped_dir:
             why = "translation folder" if in_skipped_dir[0] == "i18n" else "skipped folder"
         elif any(part.startswith(".") for part in parts[:-1]) or path.name.startswith("."):
@@ -158,8 +170,28 @@ def build_inventory(root, analysed: set, unreadable: set) -> dict:
         g = groups.setdefault((folder, kind, reason), {"folder": folder, "kind": kind, "reason": reason, "files": 0, "bytes": 0})
         g["files"] += 1
         g["bytes"] += size
+    for g in groups.values():
+        if g["kind"] == "third-party library":
+            shown = ", ".join(g.pop("names")[:6])
+            g["reason"] = ("bundled library, identified by name and version (" + shown + "); it is not the application's own code, so "
+                           "it was not reviewed line by line")
     rows = sorted(groups.values(), key=lambda g: (-g["files"], g["folder"]))
     return {"root": str(root), "total": total, "analysed": analysed_n, "not_analysed": total - analysed_n, "groups": rows}
+
+
+# the libraries the end-of-life and known-vulnerability checks know by name; "jQuery UI" and plugins are not them
+_CHECKED_LIBRARIES = {"jQuery": "jquery", "Bootstrap": "bootstrap", "AngularJS": "angularjs"}
+
+
+def _register_library(store, artifact_id, name, text, library):
+    """A library is not read by the model, but its name and version still go to the lifecycle and vulnerability checks, which
+    work from the file's technology profile. Without this a bundled jQuery 1.9.1 would drop out of those findings."""
+    from .ingest import apply_structure
+    key = _CHECKED_LIBRARIES.get(library["name"])
+    profile = {"libraries": [f"{key} {library['version']}"]} if key and library.get("version") else {}
+    apply_structure(store, artifact_id, {"entities": [], "relations": [], "file_attrs": {"profile": profile, "third_party": library} if profile
+                                         else {"third_party": library}}, name, len(text.split("\n")))
+    store.set_status(artifact_id, "structured")
 
 
 def add_folder_files(store, folder, progress=None) -> dict:
@@ -170,7 +202,7 @@ def add_folder_files(store, folder, progress=None) -> dict:
     for path in found["files"]:
         basenames[path.name] = basenames.get(path.name, 0) + 1
     exact = dict(store.get_meta("exact_sources") or {})
-    names, unreadable, unreadable_paths = [], [], set()
+    names, unreadable, unreadable_paths, found_libraries = [], [], set(), {}
     for done, path in enumerate(found["files"], 1):
         text = _read(path)
         if text is None or not text.strip():
@@ -181,27 +213,33 @@ def add_folder_files(store, folder, progress=None) -> dict:
         relative = path.relative_to(root).as_posix()
         name = relative if basenames[path.name] > 1 else path.name   # same file name in two folders: keep the folder
         language = EXTENSIONS.get(ext, "")
-        artifact_id = store.add_artifact(name, artifact_type_for({"extension": ext}, True), language, text)
+        library = libraries.identify(relative, text) if libraries.enabled() else None
+        if library:       # a bundled third-party library: kept and identified, but not read by the model (see core.model.libraries)
+            found_libraries[relative] = library
+        artifact_id = store.add_artifact(name, "library" if library else artifact_type_for({"extension": ext}, True), language, text)
         try:
-            result = check_code_text(text, ext)
+            result = {} if library else check_code_text(text, ext)
         except Exception:  # noqa: BLE001
             result = {}
         if result.get("checked"):
             ok, errors = validation_from_errors("" if result.get("ok") else result.get("errors") or "check failed")
             store.set_validation(artifact_id, result.get("tool") or "compiler", ok, errors or "")
         exact[name] = {"path": relative, "from_folder": str(root)}
-        names.append(name)
+        if library:
+            _register_library(store, artifact_id, name, text, library)
+        else:
+            names.append(name)
         if progress:
             progress(done, len(found["files"]))
     store.set_meta("exact_sources", exact)
     try:
-        listed = build_inventory(root, {exact[n]["path"] for n in names},
-                                 unreadable_paths)
+        listed = build_inventory(root, {exact[n]["path"] for n in names}, unreadable_paths, found_libraries)
         others = [i for i in (store.get_meta("folder_inventory") or []) if i.get("root") != listed["root"]]
         store.set_meta("folder_inventory", others + [listed])
     except Exception:  # noqa: BLE001  the inventory is a report aid; never block an import
         pass
-    return {"added": len(names), "unreadable": unreadable, "skipped": found["skipped"], "names": names}
+    return {"added": len(names), "unreadable": unreadable, "skipped": found["skipped"], "names": names,
+            "libraries": len(found_libraries)}
 
 
 def structure_workers() -> int:

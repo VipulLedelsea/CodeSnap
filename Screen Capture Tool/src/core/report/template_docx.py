@@ -447,7 +447,7 @@ def _render(store, report: dict, diagrams: dict, today=None, metadata=None) -> b
     dormant = EV.dormant_personal_data(store, arts)
     pii = bool(personal) or any(c.get("student_data") for c in comps)
     CICS = bool(EV.cics(arts))
-    code_arts = [x for x in arts if x.get("artifact_type") != "ui_screen"]
+    code_arts = [x for x in arts if x.get("artifact_type") not in ("ui_screen", "library")]    # the application's own code: bundled libraries are listed, not counted
     FX = {"lines": sum(len((x.get("transcription") or "").splitlines()) for x in code_arts), "files": len(code_arts),
           "images": len(arts) - len(code_arts), "creds": EV.credentials(sec_f), "db_creds": EV.db_credentials(sec_f),
           "data_stores": EV.data_stores(store, arts), "screens": EV.screens(store, arts), "formats": EV.record_formats(arts), "totals": EV.batch_totals(arts),
@@ -1695,7 +1695,7 @@ def _render(store, report: dict, diagrams: dict, today=None, metadata=None) -> b
     ev = []
     for i, x in enumerate(arts, 1):
         typ = {"code": "Source code", "ui_screen": "Application screen", "schema": "Database schema", "config": "Configuration",
-               "document": "Document"}.get(x.get("artifact_type"), "Source code")
+               "document": "Document", "library": "Third-party library"}.get(x.get("artifact_type"), "Source code")
         qx = DDV.capture_quality(store, x, (DD.get(str(x["id"])) or {}).get("capture_concerns"))
         qtxt = {"good": "no capture warning; completeness not validated",
                 "rescan": "copy incomplete (" + "; ".join(DDV.report_reason(i) for i in qx["issues"][:2]) + ")",

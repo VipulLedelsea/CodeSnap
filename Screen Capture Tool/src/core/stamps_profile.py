@@ -341,7 +341,7 @@ def readiness(store) -> dict:
     blockers, files, lines = [], 0, 0
     for a in store.artifacts():
         text = a.get("transcription") or ""
-        if a.get("artifact_type") in ("ui_screen", "document"):
+        if a.get("artifact_type") in ("ui_screen", "document", "library"):
             continue
         if not text.strip():
             if a.get("status") in ("captured", "failed"):
@@ -371,9 +371,11 @@ def readiness(store) -> dict:
 def _coverage(store) -> str:
     """What the profile rests on, in plain words, built from the scan and the saved inputs rather than from the model."""
     from core import deepdive
-    files = sorted(a["name"] for a in store.artifacts() if (a.get("transcription") or "").strip())
+    own = [a for a in store.artifacts() if a.get("artifact_type") != "library"]       # bundled third-party libraries are listed, not reviewed
+    libraries = sorted(a["name"] for a in store.artifacts() if a.get("artifact_type") == "library" and (a.get("transcription") or "").strip())
+    files = sorted(a["name"] for a in own if (a.get("transcription") or "").strip())
     reviewed = set(deepdive.current_reviews(store))
-    unreviewed = sorted(a["name"] for a in store.artifacts() if str(a["id"]) not in reviewed and (a.get("transcription") or "").strip())
+    unreviewed = sorted(a["name"] for a in own if str(a["id"]) not in reviewed and (a.get("transcription") or "").strip())
     gaps = []
     for a in store.artifacts():
         try:
@@ -383,7 +385,7 @@ def _coverage(store) -> str:
         if z:
             gaps.append(f"{a['name']} (lines {', '.join(f'{x}-{y}' for x, y in z[:3])}{' and more' if len(z) > 3 else ''})")
     given = _given(store)
-    counts = {a["name"]: len((a.get("transcription") or "").split("\n")) for a in store.artifacts() if (a.get("transcription") or "").strip()}
+    counts = {a["name"]: len((a.get("transcription") or "").split("\n")) for a in own if (a.get("transcription") or "").strip()}
     out = (f"Based on a complete line-by-line review: all {sum(counts.values()):,} lines of {len(files)} file{'s' if len(files) != 1 else ''} were read. "
            + ", ".join(f"{n} ({counts[n]:,} lines)" for n in files[:20]) + (" and more" if len(files) > 20 else "") + ".")
     uncited = []
@@ -394,6 +396,9 @@ def _coverage(store) -> str:
             runs = deepdive.uncovered(a["transcription"], r.get("facts") or [])
             if runs:
                 uncited.append(f"{a['name']} ({', '.join(runs[:3])}{' and more' if len(runs) > 3 else ''})")
+    if libraries:
+        out += (f" {len(libraries)} bundled third-party library file{'s' if len(libraries) != 1 else ''} were identified by name and version "
+                f"and not reviewed line by line: {', '.join(libraries[:8])}{' and more' if len(libraries) > 8 else ''}.")
     if uncited:
         out += " Code lines that were read but that no finding cites: " + "; ".join(uncited[:8]) + "."
     if unreviewed:
