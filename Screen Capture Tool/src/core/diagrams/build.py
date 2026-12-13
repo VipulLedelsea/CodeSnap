@@ -773,7 +773,7 @@ def architecture(store) -> dict:
     by_lang = {}
     for a in m.arts.values():
         lang = (a.get("language") or "").strip()
-        if lang and a.get("artifact_type") not in ("ui_screen", "document"):
+        if lang and a.get("artifact_type") not in ("ui_screen", "document", "library"):
             by_lang[lang] = by_lang.get(lang, 0) + 1
     for lang, n in sorted(by_lang.items()):            # every language in the files, not only the ones with a support record
         if lang.lower() in covered or any(w in covered for w in re.findall(r"[a-z/]{3,}", lang.lower()) if w not in ("code", "the")):

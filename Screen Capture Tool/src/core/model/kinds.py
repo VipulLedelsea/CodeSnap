@@ -11,7 +11,7 @@ RELATION_KINDS = {
     "writes", "displays", "navigates_to", "invokes_transaction", "connects_to", "depends_on", "same_as",
 }
 
-ARTIFACT_TYPES = {"code", "ui_screen", "db_schema", "sql", "config", "api", "job", "web", "other"}
+ARTIFACT_TYPES = {"code", "ui_screen", "db_schema", "sql", "config", "api", "job", "web", "other", "library"}
 
 ARTIFACT_STATUSES = {"captured", "transcribed", "validated", "structured", "failed", "superseded"}
 

@@ -1211,7 +1211,7 @@ def pending(store) -> list:
     out = []
     for a in store.artifacts():
         if not (a.get("transcription") or "").strip() or a.get("status") in ("captured", "failed") \
-                or a.get("artifact_type") in ("ui_screen", "document"):
+                or a.get("artifact_type") in ("ui_screen", "document", "library"):
             continue
         r = dd.get(str(a["id"])) or _carry(store, dd, a)
         if not r or r.get("hash") != _hash(a.get("transcription")) or r.get("prompt_version") != PROMPT_VERSION:
@@ -1230,7 +1230,7 @@ def report_stage(store):
     dd = store.get_meta("deepdive") or {}
     for a in store.artifacts():
         if not (a.get("transcription") or "").strip() or a.get("status") in ("captured", "failed") \
-                or a.get("artifact_type") in ("ui_screen", "document"):
+                or a.get("artifact_type") in ("ui_screen", "document", "library"):
             continue
         r = dd.get(str(a["id"]))
         if (not r or r.get("stage") == "draft" or r.get("hash") != _hash(a.get("transcription"))

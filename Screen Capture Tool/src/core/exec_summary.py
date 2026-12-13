@@ -201,11 +201,14 @@ def inputs(store) -> dict:
     from core.report.settings import get as settings
     s = settings(store)
     given = {k: s[k] for k in BUSINESS_FIELDS if (s.get(k) or "").strip()}
-    arts = [a for a in store.artifacts() if (a.get("transcription") or "").strip()]
+    every = [a for a in store.artifacts() if (a.get("transcription") or "").strip()]
+    arts = [a for a in every if a.get("artifact_type") != "library"]       # bundled third-party libraries are identified, not reviewed
+    libraries = len(every) - len(arts)
     reviewed = set(D.current_reviews(store))
     prog = D.program_view(store)
     return {
-        "coverage": {"files_received": len(arts), "files_reviewed": sum(1 for a in arts if str(a["id"]) in reviewed),
+        "coverage": {"files_received": len(arts), **({"third_party_library_files_identified_not_reviewed": libraries} if libraries else {}),
+                     "files_reviewed": sum(1 for a in arts if str(a["id"]) in reviewed),
                      "files_not_reviewed": sorted(a["name"] for a in arts if str(a["id"]) not in reviewed),
                      "files_needing_recapture": [r["name"] for r in D.rescan_requests(store)]},
         "B_business_inputs": given,
