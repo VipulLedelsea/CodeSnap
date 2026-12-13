@@ -965,14 +965,117 @@ def hunt(store, client, art, kept, model, text, bad_lines, header) -> list:
     return out
 
 
+EXACT_SOURCE_NOTE = (
+    "\nSource: this file was read directly from the project's folder. The text is exact; it was not transcribed from screenshots, so "
+    "no line in it is mis-read or cut off. Leave capture_concerns empty. Do not apply the misread test, and do not report a "
+    "byte-order mark, a very long minified line, unusual spacing or formatting, or a trailing space as a capture problem: record it "
+    "as a finding only if it matters to what the code does.\n")
+
+
+def source_context(store, art) -> str:
+    """What the reviewer is told about the file: the language and technology notes, and for a file read from a folder, that its
+    text is exact. One place, used by the full read, the finding review and the quick check, so they all say the same."""
+    from core.model.folder_import import is_exact
+    from core.technology_support import analysis_context
+    return analysis_context(art["name"], art.get("language") or "") + (EXACT_SOURCE_NOTE if is_exact(store, art) else "")
+
+
+def review_findings(store, client, art, kept, text, bad_lines, context, review_model, reviewed, rejected) -> list:
+    """An independent check of each finding against the code around it. Returns the findings that stand (partly right ones
+    corrected); the others are added to `rejected`, and `reviewed` is counted by verdict."""
+    n_lines = len(text.split("\n"))
+    for i, f in enumerate(kept, 1):
+        f["id"] = i
+    def check(batch):
+        payload = "\n".join(f"{f['id']}. [{f['category']}] {f['statement']} (lines {f['lines'][0]}-{f['lines'][1]})" for f in batch)
+        lo, hi = min(f["lines"][0] for f in batch) - SEGMENT_CONTEXT, max(f["lines"][-1] for f in batch) + SEGMENT_CONTEXT
+        part = ""
+        if n_lines > SEGMENT_LINES * 1.25:      # a long file is shown only around the findings being checked
+            part = (f"You are shown lines {max(lo, 1)}-{min(hi, n_lines)} of {n_lines}. A finding that says something is not used "
+                    f"or not called elsewhere in this file cannot be checked from this part: accept it if it is worded as "
+                    f"limited to this file, marked inferred, and nothing shown contradicts it.\n")
+        rmsg, rms = _call(client, review_model, REVIEW_SYSTEM, REVIEW_TOOL,
+                          context + f"File: {art['name']}\n{part}\n{listing(text, bad_lines, lo, hi) if part else listing(text, bad_lines)}\n\nFindings:\n{payload}")
+        _log(store, "deepdive_review", art["id"], review_model, rmsg, rms)
+        if getattr(rmsg, 'stop_reason', None) == 'max_tokens':
+            raise ValueError('Independent source review was truncated; review remains incomplete.')
+        return {int(v["id"]): v for v in (_tool(rmsg, REVIEW_TOOL["name"]) or {}).get("verdicts") or []
+                if isinstance(v, dict) and str(v.get("id", "")).isdigit()
+                and v.get("verdict") in ("supported", "partly", "unsupported")}   # no verdict: counts as not reviewed
+    verdicts = {}
+    for got in parallel(check, fact_batches(kept)):
+        verdicts.update(got)
+    final = []
+    for f in kept:
+        v = verdicts.get(f["id"])
+        if v is None:
+            f["review"] = "not reviewed"
+            final.append(f)
+            continue
+        reviewed[v["verdict"]] = reviewed.get(v["verdict"], 0) + 1
+        if v["verdict"] == "unsupported":
+            rejected.append({**f, "why": "the independent review found it unsupported: " + (v.get("why") or "")})
+            continue
+        if v["verdict"] == "partly":
+            if not (v.get("corrected") or "").strip() or not correction_backed(v, text):
+                rejected.append({**f, "why": "partly wrong, and the correction was not backed by a quote from the file"})
+                continue
+            f = {**f, "statement": v["corrected"].strip(), "review": "corrected"}
+        else:
+            f["review"] = v["verdict"]
+        final.append(f)
+    kept = final
+    return kept
+
+
+VERIFY_MAX_LINES = int(os.environ.get("CODESNAP_VERIFY_MAX_LINES", "2500"))   # a longer file always gets the full read
+VERIFY_MAX_BAD = float(os.environ.get("CODESNAP_VERIFY_MAX_BAD", "0.2"))      # share of findings the check may fault before the file is read in full
+
+
+def verify_file(store, client, art, draft, verify_model):
+    """Check a draft's findings with a quick model instead of reading the whole file again with a strong one.
+    Returns (result, None) when the draft stands, or (None, reason) when the file needs the full read: the draft is
+    out of date, the file is very long, the capture was doubtful, or the check faulted too many findings."""
+    text = art.get("transcription") or ""
+    if not draft or draft.get("hash") != _hash(text) or draft.get("prompt_version") != PROMPT_VERSION:
+        return None, "the draft is out of date"
+    n_lines = len(text.split("\n"))
+    if n_lines > VERIFY_MAX_LINES:
+        return None, f"long file ({n_lines} lines)"
+    from core.model.folder_import import is_exact
+    if draft.get("capture_concerns") and not is_exact(store, art):     # a file read from a folder has no capture to doubt
+        return None, "the capture has doubtful lines"
+    facts = [dict(f) for f in draft.get("facts") or [] if isinstance(f, dict) and isinstance(f.get("lines"), list) and f["lines"]]
+    if not facts:
+        return None, "the draft found nothing to check"
+    dropped, kept_n = draft.get("rejected") or 0, len(facts)
+    if dropped and dropped / (dropped + kept_n) > 0.3:
+        return None, "the draft lost many findings to the quote check"
+    q = capture_quality(store, art)
+    context = source_context(store, art)
+    reviewed, rejected = {"supported": 0, "partly": 0, "unsupported": 0}, []
+    final = review_findings(store, client, art, facts, text, q["bad_lines"], context, verify_model, reviewed, rejected)
+    total = sum(reviewed.values())
+    if total and (reviewed["partly"] + reviewed["unsupported"]) / total > VERIFY_MAX_BAD:
+        return None, "the check faulted many findings"
+    if sum(f.get("review") == "not reviewed" for f in final) > 0.1 * len(facts):
+        return None, "the check could not review many findings"
+    for i, f in enumerate(final, 1):
+        f["id"] = i
+        f["fact_id"] = f"F{i}"
+    out = {**draft, "facts": final, "rejected": (draft.get("rejected") or 0) + len(rejected),
+           "rejected_detail": ((draft.get("rejected_detail") or []) + rejected)[:30], "reviewed": reviewed,
+           "review_model": verify_model, "verified_by": verify_model, "ran_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    return out, None
+
+
 def analyse_file(store, client, art, model=None, review=True, review_model=None, claims=None, hunt_pass=False) -> dict:
     chosen = model or os.environ.get("CODESNAP_DEEP_MODEL")
     model = chosen or DEFAULT_DEEP_MODEL
     review_model = review_model or os.environ.get("CODESNAP_DEEP_REVIEW_MODEL") or (model if chosen else DEFAULT_REVIEW_MODEL)
     text = art.get("transcription") or ""
     q0 = capture_quality(store, art)
-    from core.technology_support import analysis_context
-    context=analysis_context(art['name'],art.get('language') or '')
+    context = source_context(store, art)
     header = (f"File: {art['name']}\nLanguage: {art.get('language') or 'unknown'}\n"
               f"Lines: {len(text.splitlines())}\n" + context
               + (f"Lines marked ⚠ are unreliable ({', '.join(_ranges(q0['bad_lines'])[:20])}).\n"
@@ -1024,6 +1127,9 @@ def analyse_file(store, client, art, model=None, review=True, review_model=None,
     lines_ = text.split("\n")
     concerns = [c for c in data.get("capture_concerns") or [] if isinstance(c, dict) and isinstance(c.get("line"), int)
                 and 0 < c["line"] <= len(lines_) and lines_[c["line"] - 1].strip()]
+    from core.model.folder_import import is_exact
+    if is_exact(store, art):     # read from a folder, not screenshots: there is no capture to doubt; what the model flags here is style or format
+        concerns = []
     q = capture_quality(store, art, concerns)
     kept, corrected, rejected, unverifiable = check_facts(data.get("facts"), text, q["bad_lines"])
     gaps = uncovered(text, kept + unverifiable, q["bad_lines"])
@@ -1050,47 +1156,7 @@ def analyse_file(store, client, art, model=None, review=True, review_model=None,
         except Exception as exc:  # noqa: BLE001 - the second look is an extra: the first pass stands without it
             store.log_run("deepdive_hunt", artifact_id=art["id"], prompt_version=PROMPT_VERSION, ok=False, error=f"{type(exc).__name__}: {exc}"[:240])
     if review and kept:
-        for i, f in enumerate(kept, 1):
-            f["id"] = i
-        def check(batch):
-            payload = "\n".join(f"{f['id']}. [{f['category']}] {f['statement']} (lines {f['lines'][0]}-{f['lines'][1]})" for f in batch)
-            lo, hi = min(f["lines"][0] for f in batch) - SEGMENT_CONTEXT, max(f["lines"][-1] for f in batch) + SEGMENT_CONTEXT
-            part = ""
-            if n_lines > SEGMENT_LINES * 1.25:      # a long file is shown only around the findings being checked
-                part = (f"You are shown lines {max(lo, 1)}-{min(hi, n_lines)} of {n_lines}. A finding that says something is not used "
-                        f"or not called elsewhere in this file cannot be checked from this part: accept it if it is worded as "
-                        f"limited to this file, marked inferred, and nothing shown contradicts it.\n")
-            rmsg, rms = _call(client, review_model, REVIEW_SYSTEM, REVIEW_TOOL,
-                              context + f"File: {art['name']}\n{part}\n{listing(text, q['bad_lines'], lo, hi) if part else listing(text, q['bad_lines'])}\n\nFindings:\n{payload}")
-            _log(store, "deepdive_review", art["id"], review_model, rmsg, rms)
-            if getattr(rmsg, 'stop_reason', None) == 'max_tokens':
-                raise ValueError('Independent source review was truncated; review remains incomplete.')
-            return {int(v["id"]): v for v in (_tool(rmsg, REVIEW_TOOL["name"]) or {}).get("verdicts") or []
-                    if isinstance(v, dict) and str(v.get("id", "")).isdigit()
-                    and v.get("verdict") in ("supported", "partly", "unsupported")}   # no verdict: counts as not reviewed
-        verdicts = {}
-        for got in parallel(check, fact_batches(kept)):
-            verdicts.update(got)
-        final = []
-        for f in kept:
-            v = verdicts.get(f["id"])
-            if v is None:
-                f["review"] = "not reviewed"
-                final.append(f)
-                continue
-            reviewed[v["verdict"]] = reviewed.get(v["verdict"], 0) + 1
-            if v["verdict"] == "unsupported":
-                rejected.append({**f, "why": "the independent review found it unsupported: " + (v.get("why") or "")})
-                continue
-            if v["verdict"] == "partly":
-                if not (v.get("corrected") or "").strip() or not correction_backed(v, text):
-                    rejected.append({**f, "why": "partly wrong, and the correction was not backed by a quote from the file"})
-                    continue
-                f = {**f, "statement": v["corrected"].strip(), "review": "corrected"}
-            else:
-                f["review"] = v["verdict"]
-            final.append(f)
-        kept = final
+        kept = review_findings(store, client, art, kept, text, q["bad_lines"], context, review_model, reviewed, rejected)
     for i, f in enumerate(kept, 1):
         f["id"] = i
         f["fact_id"] = f"F{i}"   # numbered here, after review, so a cited ID always matches a fact that is kept
@@ -1286,7 +1352,7 @@ def program_stale(store) -> bool:
 
 
 def run(store, client, artifact_ids=None, progress=None, force=False, program=True, model=None, review=True,
-        review_model=None, claims=None, stage=None, note=None, hunt=None) -> dict:
+        review_model=None, claims=None, stage=None, note=None, hunt=None, verify_from=None, verify_model=None) -> dict:
     """Analyse every file that has no current deep analysis (or the ones given), then (with program=True, and only when
     a file changed since) the cross-file observations. The capture worker passes program=False: the observations are
     drawn once, when the report needs them, not after every file."""
@@ -1294,7 +1360,10 @@ def run(store, client, artifact_ids=None, progress=None, force=False, program=Tr
     todo = [a for a in pending(store) if artifact_ids is None or a["id"] in artifact_ids]
     if artifact_ids and force:
         todo += [store.artifact(i) for i in artifact_ids if store.artifact(i) and store.artifact(i) not in todo]
-    done, errors = 0, []
+    # Longest files first: a long file is many windows and runs for minutes, so starting it last leaves the whole run waiting on it
+    # while the other workers sit idle. Short files fill the gaps behind it.
+    todo.sort(key=lambda a: -len(a.get("transcription") or ""))
+    done, errors, verified, escalated = 0, [], [], []
 
     def one(a):
         with _META_LOCK:
@@ -1308,8 +1377,20 @@ def run(store, client, artifact_ids=None, progress=None, force=False, program=Tr
                         _set_active(store, a["id"], True)
         threading.Thread(target=beat, daemon=True, name="codesnap-active-beat").start()
         try:
-            res = analyse_file(store, client, a, model=model, review=review, review_model=review_model,
-                               claims=(claims or {}).get(a["id"]), hunt_pass=use_hunt)
+            res = None
+            draft = (verify_from or {}).get(str(a["id"]))
+            if draft and verify_model:     # a quick check of the draft; only a file that fails it is read in full
+                try:
+                    res, why = verify_file(store, client, a, draft, verify_model)
+                except Exception as exc:  # noqa: BLE001
+                    res, why = None, f"the check failed ({type(exc).__name__})"
+                if res is None:
+                    escalated.append((a["name"], why))
+                else:
+                    verified.append(a["name"])
+            if res is None:
+                res = analyse_file(store, client, a, model=model, review=review, review_model=review_model,
+                                   claims=(claims or {}).get(a["id"]), hunt_pass=use_hunt)
             if stage:
                 res["stage"] = stage
             return a, res, None
@@ -1347,4 +1428,4 @@ def run(store, client, artifact_ids=None, progress=None, force=False, program=Tr
             errors.append(f"program synthesis: {type(exc).__name__}: {exc}"[:240])
             store.set_meta("deepdive_program", {"observations": [], "ran_at": None, "basis": program_basis(store),
                                                 "error": errors[-1]})
-    return {"analysed": done, "errors": errors, "files": len(dd)}
+    return {"analysed": done, "errors": errors, "files": len(dd), "verified": len(verified), "escalated": escalated}

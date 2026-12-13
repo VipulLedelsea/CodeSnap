@@ -39,7 +39,8 @@ class ForFile(FakeClient):
             return super().create(**kw)
 
 
-def test_draft_then_final_uses_each_model_and_grounds_the_second_pass(store):
+def test_draft_then_final_uses_each_model_and_grounds_the_second_pass(store, monkeypatch):
+    monkeypatch.setenv("CODESNAP_VERIFY", "sonnet")     # the full strong-model read of every file
     art = next(a for a in store.artifacts() if (a.get("transcription") or "").strip())
     text = art["transcription"].splitlines()
     first = next(i for i, l in enumerate(text, 1) if l.strip())
@@ -59,6 +60,24 @@ def test_draft_then_final_uses_each_model_and_grounds_the_second_pass(store):
     assert store.get_meta("deepdive")[str(art["id"])]["stage"] == "final"
     assert store.get_meta("analysis_stage") == "final"
     assert store.get_meta("deepdive_draft")[str(art["id"])]["stage"] == "draft"
+
+
+def test_default_final_stage_is_a_quick_check_of_the_draft(store, monkeypatch):
+    monkeypatch.delenv("CODESNAP_VERIFY", raising=False)
+    art = next(a for a in store.artifacts() if (a.get("transcription") or "").strip())
+    text = art["transcription"].splitlines()
+    first = next(i for i, l in enumerate(text, 1) if l.strip())
+    f = fact("Draft claim about the first line", [first, first], text[first - 1].strip())
+    client = ForFile(art["name"], {"facts": [f], "capture_concerns": []}, review={"verdicts": [{"id": 1, "verdict": "supported"}]})
+    res = pipeline.run_staged(store, client, report=False)
+    seen = models(client)
+    assert any(m == pipeline.DRAFT_MODEL and t == "record_review" for m, t in seen)       # the quick model checked the draft
+    strong_reads = [c for c in client.calls if c["model"] == pipeline.FINAL_MODEL and (c.get("tools") or [{}])[0].get("name") == "record_analysis"
+                    and f"File: {art['name']}\n" in str(c["messages"][0]["content"])]
+    assert not strong_reads       # this file passed the check, so it was not read again in full (files with nothing in their draft are)
+    assert res["final_files"] >= 1
+    assert store.get_meta("deepdive")[str(art["id"])]["stage"] == "final"
+    assert store.get_meta("analysis_stage") == "final"
 
 
 def test_failed_final_pass_leaves_the_report_marked_draft(store, monkeypatch):
