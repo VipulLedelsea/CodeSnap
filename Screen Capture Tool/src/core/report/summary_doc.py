@@ -116,6 +116,12 @@ def docx_bytes(store):
     from docx.shared import Pt, RGBColor
 
     doc = Document()
+    from . import settings as _settings
+    _s = _settings.get(store)
+    cp = doc.core_properties
+    cp.author = cp.last_modified_by = _s["prepared_by"]
+    cp.title = f"Executive summary"
+    cp.comments = cp.keywords = cp.category = ""
     normal = doc.styles["Normal"]
     normal.font.name = "Calibri"
     normal.font.size = Pt(11)

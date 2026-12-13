@@ -223,6 +223,11 @@ def structure_files(store, client, names, progress=None) -> int:
         if art:
             ingest_artifact(store, client, art["id"])
 
+    def size(name):
+        art = store.current_artifact(name) or {}
+        return len(art.get("transcription") or "")
+
+    names = sorted(names, key=lambda n: -size(n))   # longest first, so the last file started is a short one, not the slowest
     failed = 0
     ingest_module.RELINK_DEFERRED = True
     try:

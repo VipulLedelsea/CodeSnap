@@ -239,9 +239,13 @@ def inputs_hash(store) -> str:
     return hashlib.sha1(_payload(store).encode()).hexdigest()[:16]
 
 
+_FIELD_KEYS = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, [*BUSINESS_FIELDS, "criticality_tier", "criticality_confirmed",
+                                                                   "regulatory_basis", "business_value", "deployment"]), key=len, reverse=True)) + r")\b")
+
+
 def clean_style(text: str) -> str:
-    """No dashes used as punctuation, no icons, no markdown marks."""
-    t = _EMOJI.sub("", text or "")
+    """No dashes used as punctuation, no icons, no markdown marks, and no field names written as identifiers."""
+    t = _FIELD_KEYS.sub(lambda m: m.group(0).replace("_", " "), _EMOJI.sub("", text or ""))
     t = re.sub(r"(?<=\d)\s*[–—]\s*(?=\d)", " to ", t)
     t = re.sub(r"\s*[–—]\s*", ", ", t)
     t = re.sub(r"\*\*|`", "", t)
@@ -261,7 +265,7 @@ def check_citations(text, index, dropped):
                 (keep if f"{name.strip()}:{i}" in index else dropped).append(f"{name.strip()}:{i}")
         return " ".join(f"[{k}]" for k in keep if k in index)
     out = _BRACKET.sub(fix, text or "")
-    return re.sub(r"\s+([.,;])", r"\1", re.sub(r"[ \t]{2,}", " ", out)).strip()
+    return re.sub(r"\s+([.,;])(?=\s|$|[)\]])", r"\1", re.sub(r"[ \t]{2,}", " ", out)).strip()
 
 
 def cited_ids(text):
@@ -290,7 +294,7 @@ def brief(text, limit):
         while res.count("(") > res.count(")"):              # never leave a bracket open
             res = res[:res.rfind("(")].rstrip(" ,;:")
         res += "." if k > len(cut) // 2 else "\u2026"       # cut mid-sentence: say so
-    res = re.sub(r"\s+([.,;])", r"\1", res)
+    res = re.sub(r"\s+([.,;])(?=\s|$|[)\]])", r"\1", res)
     kept = " ".join(f"[{n.strip()}:{ids.replace(' ', '')}]" for n, ids in cites) if cites else ""
     return (res + " " + kept).strip() if kept else res
 
@@ -454,7 +458,7 @@ def plain_refs(text, index, limit=2):
     """Finding tags such as [A.cbl:F12] become a plain reference, file and lines, in the sentence they supported."""
     def one(m):
         return _where(cited_ids(m.group(0)), index, limit)
-    return re.sub(r"\s+([.,;])", r"\1", _TAGS.sub(one, text or "")).strip()
+    return re.sub(r"\s+([.,;])(?=\s|$|[)\]])", r"\1", _TAGS.sub(one, text or "")).strip()
 
 
 def report_paragraphs(s: dict, index: dict) -> dict:
