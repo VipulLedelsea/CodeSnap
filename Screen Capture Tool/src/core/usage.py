@@ -5,6 +5,7 @@ import time
 
 PRICES = {
     "claude-opus-5-5": (4.0, 20.0),
+    "claude-sonnet-5-6": (2.0, 10.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-sonnet-5": (2.0, 10.0),
     "claude-sonnet-4-6": (3.0, 15.0),
@@ -26,7 +27,7 @@ def cost(model: str, input_tokens, output_tokens, *, cache_write_tokens=0, cache
     price = price_for(model)
     if price is None or input_tokens is None or output_tokens is None:
         return None
-    read_rate = 0.05 if model.startswith('claude-opus-5-5') else 0.025 if model.startswith('claude-fable-5-1') else 0.1
+    read_rate = 0.05 if model.startswith('claude-opus-5-5') else 0.025 if model.startswith('claude-fable-5-1') else 0.05 if model.startswith('claude-sonnet-5-6') else 0.1
     weighted = input_tokens + cache_write_tokens * 1.25 + cache_write_1h_tokens * 2 + cache_read_tokens * read_rate
     return round((weighted * price[0] + output_tokens * price[1]) / 1_000_000, 6)
 

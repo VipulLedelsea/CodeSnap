@@ -9,7 +9,7 @@ input price.
 |---|---|
 | claude-haiku-5-5 | 0.10 / 0.50 |
 | claude-haiku-4-5 | 1.00 / 5.00 |
-| claude-sonnet-5 and sonnet-5-5 | 2.00 / 10.00 |
+| claude-sonnet-5, 5-5 and 5-6 | 2.00 / 10.00 |
 | claude-opus-5-5 | 4.00 / 20.00 |
 
 ## Reading screenshots (every frame)
@@ -22,19 +22,19 @@ input price.
 | `neighbor_reread` | Looks for an unclear line in the neighbouring frames | sonnet-5 | `CODESNAP_NEIGHBOR_MODEL` |
 | `indent_review` | Checks indentation against the image (Python and similar) | sonnet-5 | `CODESNAP_READ_MODEL` |
 | `column_review` | Checks COBOL columns against the image | sonnet-5 | `CODESNAP_READ_MODEL` |
-| (kind check) | Code or application screen, one word back | sonnet-5-5 | `CODESNAP_TEXT_MODEL` |
+| (kind check) | Code or application screen, one word back | sonnet-5-6 | `CODESNAP_TEXT_MODEL` |
 
 ## Per file, after reading
 
 | Step | What it does | Model (default) | Change with |
 |---|---|---|---|
-| `classify` | Language, file type, short overview | sonnet-5-5 | `CODESNAP_TEXT_MODEL` |
-| `analyst` | Plain-English overview and tech-stack note | sonnet-5-5 | `CODESNAP_TEXT_MODEL` |
+| `classify` | Language, file type, short overview | sonnet-5-6 | `CODESNAP_TEXT_MODEL` |
+| `analyst` | Plain-English overview and tech-stack note | sonnet-5-6 | `CODESNAP_TEXT_MODEL` |
 | `fix` | Error-only repair of code that does not compile (only when it fails) | **opus-5-5** | `CODESNAP_MODEL` |
-| `explain_error` | Explains the compiler errors | sonnet-5-5 | `CODESNAP_TEXT_MODEL` |
+| `explain_error` | Explains the compiler errors | sonnet-5-6 | `CODESNAP_TEXT_MODEL` |
 | `structure` | Entities and relations for the program model | **opus-5-5** | `CODESNAP_MODEL` |
 | `ui_screen` | Application-screen reading | **opus-5-5** | `CODESNAP_MODEL` |
-| `interpret_correction` | Turns a typed correction into model changes | sonnet-5-5 | `CODESNAP_TEXT_MODEL` |
+| `interpret_correction` | Turns a typed correction into model changes | sonnet-5-6 | `CODESNAP_TEXT_MODEL` |
 
 ## Staged batch pipeline
 

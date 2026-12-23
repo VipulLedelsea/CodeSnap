@@ -175,7 +175,7 @@ def test_temperature_is_not_sent_to_opus(monkeypatch, tmp_path):
 # 3 ── models and prices ───────────────────────────────────────────────────────────────────────────────────────────
 
 def test_text_model_default_and_prices():
-    assert analysis.TEXT_MODEL == "claude-sonnet-5-5"
+    assert analysis.TEXT_MODEL == "claude-sonnet-5-6"
     assert price_for("claude-sonnet-5-5") == price_for("claude-sonnet-5") == (2.0, 10.0)
     assert price_for("claude-sonnet-5-5-20260101") == (2.0, 10.0)
     assert price_for("claude-sonnet-5-20251001") == (2.0, 10.0)
