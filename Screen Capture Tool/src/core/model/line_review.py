@@ -12,12 +12,23 @@ from core.model import confirmed, edges
 _SKIP = {REASONS['spacing'], REASONS['edited']}
 
 
+# Doubts that hold the review until answered: text that is missing, cut off or does not parse. Everything else stays in the
+# list for the person to check if they want, and the review runs without the answer.
+_SERIOUS = {REASONS[k] for k in ('syntax', 'cut', 'rows', 'break')}
+
+
+def blocking(store, art):
+    """The questions the review waits for."""
+    return [item for item in items(store, art) if not item['optional']]
+
+
 def items(store, art):
     lines = (art.get('transcription') or '').splitlines()
     flags = (store.verification(art['id']) or {}).get('flags') or []
     concerns = deepdive.current_concerns(store, art) or []
     edge_flags = edges.flags(store, art)
     by_line = {}
+    model_lines = {c.get('line') for c in concerns}
     for flag in [*flags, *concerns, *edge_flags]:
         if flag.get('reason') in _SKIP:
             continue
@@ -31,8 +42,9 @@ def items(store, art):
         gap = REASONS['break'] in reasons or bool(edge_reasons & set(reasons))
         if set(reasons) <= {REASONS['break'], *edge_reasons} and confirmed.is_marked_missing(store, art.get('name'), art.get('transcription'), n):
             continue
-        out.append({'line': n, 'text': lines[n - 1], 'reasons': reasons, 'gap': gap})
-    return out
+        serious = bool(_SERIOUS & set(reasons)) or n in model_lines or '[CUT OFF]' in lines[n - 1]
+        out.append({'line': n, 'text': lines[n - 1], 'reasons': reasons, 'gap': gap, 'optional': not serious})
+    return sorted(out, key=lambda item: item['optional'])
 
 
 def _locate(code, clean, line):

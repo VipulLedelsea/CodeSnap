@@ -1518,7 +1518,7 @@ async function loadArtifact(el) {
       <button class="btn-link pf-save" type="button">Rename</button>
       <button class="btn-link pf-re" type="button">Re-extract</button></div>
     ${errs}
-    ${(d.review_lines || []).length ? `<div class="line-review-start"><button class="btn-secondary pf-review-lines" type="button">Review ${d.review_lines.length} line(s) with screenshots</button><span>See the saved evidence and answer one question at a time.</span></div>` : ""}
+    ${(d.review_lines || []).length ? `<div class="line-review-start"><button class="btn-secondary pf-review-lines" type="button">Review ${d.review_lines.length} line(s) with screenshots</button><span>${_reviewNeed(d.review_lines)}</span></div>` : ""}
     ${_checkHtml(d.verification)}
     ${_deepHtml(d.deep, d.deep_current, d.quality)}
     ${profileHtml(d.profile)}
@@ -2172,6 +2172,13 @@ function _lineEditLabel(original, replacement) {
 }
 
 // Screenshot-led review stays open while program polling refreshes the file list.
+function _reviewNeed(lines) {
+  const needed = lines.filter(item => !item.optional).length;
+  if (!needed) return "All optional: the review doesn't wait for these answers.";
+  if (needed === lines.length) return "The review waits for these answers. One question at a time.";
+  return `The review waits for the first ${needed}. The other ${lines.length - needed} are optional.`;
+}
+
 async function openLineReview(base, artifactId, queue) {
   let dialog = document.getElementById("lineReviewDialog");
   if (dialog) dialog.remove();
@@ -2205,7 +2212,7 @@ async function openLineReview(base, artifactId, queue) {
     if (!dialog.isConnected || token !== generation) return;
     const choices = [...new Set([d.old_text, ...(d.readings || [])])];
     dialog.innerHTML = `<div class="lr-head"><b>${escapeHtml(d.name)} · line ${d.line}</b><button class="btn-secondary lr-close" type="button">Close</button></div>
-      <p class="lr-count">Question ${index + 1} of ${queue.length} remaining</p>
+      <p class="lr-count">Question ${index + 1} of ${queue.length} remaining${queue[index].optional ? " · optional" : ""}</p>
       <p>${d.reasons.map(escapeHtml).join(" · ")}</p>
       <div class="lr-evidence"></div>
       <h3>${escapeHtml(d.question)}</h3>
