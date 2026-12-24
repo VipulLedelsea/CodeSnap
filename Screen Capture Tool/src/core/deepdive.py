@@ -1242,7 +1242,8 @@ def report_stage(store):
 def _has_open_problem(store, a, dd) -> bool:
     """The deep review waits until the file's capture problems are fixed or confirmed: one review, after the changes."""
     try:
-        return capture_quality(store, a, current_concerns(store, a, dd))["status"] == "rescan"
+        issues = capture_quality(store, a, current_concerns(store, a, dd))["issues"]
+        return any(i["kind"] in ("cut", "break", "rows", "partial", "model") for i in issues)
     except Exception:  # noqa: BLE001
         return False
 

@@ -260,6 +260,10 @@ def blank_tail(path):
         colfix._rows(ink, bands_out=bands)
         if len(bands) < 3:
             return None
+        # a sliver far shorter than a row of text at the very bottom is the window's edge or a scrollbar, not a last line
+        height = float(np.median([b - a for a, b in bands]))
+        while len(bands) > 3 and bands[-1][1] - bands[-1][0] < 0.4 * height:
+            bands.pop()
         pitch = float(np.median(np.diff([b[0] for b in bands])))
         return (ink.shape[0] - bands[-1][1]) / pitch if pitch > 0 else None
     except Exception:

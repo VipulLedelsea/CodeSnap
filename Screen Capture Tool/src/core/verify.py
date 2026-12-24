@@ -61,6 +61,24 @@ _PROSE_DASH = re.compile(r"[\u2013\u2014\u00d7]|(?<![\w.-])\$?\d[\d,.]*-\$?\d[\d
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
+_QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`[^`]*`")
+_COMMENT = re.compile(r"#|//|/\*|--|^\s*\*")
+
+
+def plain_code_dash(line: str) -> bool:
+    """Is every dash on the line a plain hyphen standing in code, outside any string or comment? Only a hyphen is valid
+    there, so two readings that disagree about its kind leave nothing to ask."""
+    if "-" not in line or re.search("[\u2013\u2014\u2500]", line) or _DASH_RUN.search(line):
+        return False
+    if any("-" in quoted for quoted in _QUOTED.findall(line)):
+        return False
+    rest = _QUOTED.sub("", line)
+    if "\"" in rest or "'" in rest:          # a string that runs on to another line
+        return False
+    comment = _COMMENT.search(rest)
+    return comment is None or "-" not in rest[comment.start():]
+
+
 def _dash_glyph_doubt(line: str) -> bool:
     """Does the line hold a dash whose kind or count the pixels cannot settle? A divider run, an en or em dash, or a numeric
     range written with a hyphen that may be an en dash in the file ("2000-2099")."""
@@ -670,7 +688,7 @@ def summarize(code: str, statuses: dict, notes: dict | None = None, read_code: s
         s = aligned[read_i] if read_i is not None and read_i < len(aligned) else None
         if "[CUT OFF]" in l:
             s = "cut"
-        elif i in glyph_lines and s not in ("mismatch", "rows", "cut"):
+        elif i in glyph_lines and s not in ("mismatch", "rows", "cut") and not plain_code_dash(l):
             s = "glyph"
         elif changed:
             s = "edited"

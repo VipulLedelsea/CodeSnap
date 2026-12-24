@@ -539,7 +539,7 @@ def _deep_when_ready(slug: str, artifact_id: int | None = None):
             from core import deepdive
             if slug in _REBUILDS or not api_key_status()["has_key"]:
                 return
-            from core.model.line_review import items
+            from core.model.line_review import blocking
             from core import batching
             from core import pipeline
             # batch: stop for attention, then run the rest as one batch. The staged pipeline always takes the whole program,
@@ -548,7 +548,7 @@ def _deep_when_ready(slug: str, artifact_id: int | None = None):
             if file_id is not None:
                 with _open_program(slug) as store:
                     art = store.artifact(file_id)
-                    if not art or not art.get("is_current", 1) or items(store, art):
+                    if not art or not art.get("is_current", 1) or blocking(store, art):
                         return
                     if not any(a["id"] == file_id for a in deepdive.pending(store)):
                         return
@@ -569,7 +569,7 @@ def _deep_when_ready(slug: str, artifact_id: int | None = None):
                     return
                 def has_questions(a):
                     try:
-                        return bool(a.get("is_current", 1)) and bool(items(store, a))
+                        return bool(a.get("is_current", 1)) and bool(blocking(store, a))
                     except Exception:  # noqa: BLE001
                         return False
                 if any(has_questions(a) for a in store.artifacts()):

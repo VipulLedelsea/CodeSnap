@@ -79,3 +79,24 @@ def test_a_line_running_off_the_screenshot_is_reported(tmp_path):
         image.crop((0, 0, int(image.width * 0.85), image.height)).save(tmp_path / "narrow.png")
     seen = code.replace("argument=None):", "arg")
     assert [seen.split("\n")[i].startswith("def notice") for i in colfix.cut_rows(tmp_path / "narrow.png", seen)] == [True]
+
+
+def test_a_dash_in_code_is_not_a_question_but_one_in_text_still_is():
+    from core.verify import plain_code_dash
+    assert plain_code_dash("        return total - total * 0.15")
+    assert plain_code_dash('    log("total") - 1')
+    for line in ('    name = "a - b"', "x = 1  # 2000-2099", "a \u2013 b", "# ------", "-- note - here"):
+        assert not plain_code_dash(line)
+
+
+def test_only_serious_doubts_hold_the_review(tmp_path, monkeypatch):
+    from core.model import line_review
+    from core.verify import REASONS
+    store = ProgramStore.create("hold", root=tmp_path / "home")
+    art_id = store.add_artifact("a.py", "code", "python", "x = 1\ny = 2\nz = 3")
+    monkeypatch.setattr(store, "verification", lambda i: {"flags": [
+        {"line": 1, "reason": REASONS["glyph"]}, {"line": 2, "reason": REASONS["cut"]}]})
+    monkeypatch.setattr(line_review.edges, "flags", lambda s, a: [])
+    art = store.artifact(art_id)
+    assert [(i["line"], i["optional"]) for i in line_review.items(store, art)] == [(2, False), (1, True)]
+    assert [i["line"] for i in line_review.blocking(store, art)] == [2]
