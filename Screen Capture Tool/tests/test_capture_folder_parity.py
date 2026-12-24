@@ -1,4 +1,6 @@
 """A file captured into a program is treated like one read from a folder; only how the text arrives differs."""
+import pytest
+
 import team
 from core.model import ProgramStore
 from webapp import server
@@ -114,3 +116,47 @@ def test_the_last_line_after_two_blank_lines_is_still_found_on_its_screenshot():
     from core.model.line_review import _locate
     code = "a = 1\nb = 2\n\n\ndef total(x):\n    return sum(x)\n\n\ndef revenue(p):\n    return sum(p)"
     assert _locate(code, code, 10) == 9
+
+
+@pytest.mark.parametrize("readings, result, text", [
+    (["def f(a)"], "agreed", "def f(a)"),
+    (["def f(a):", "def f(a):"], "corrected", "def f(a):"),
+    (["def f(a):", "def f(a)"], "agreed", "def f(a)"),
+    (["def f(a):", "def f(b)"], "unsettled", "def f(a)"),
+])
+def test_the_second_look_settles_a_line_without_asking(tmp_path, monkeypatch, readings, result, text):
+    from types import SimpleNamespace as NS
+    from core import second_look, verify
+    store = ProgramStore.create("look", root=tmp_path / "home")
+    aid = store.add_artifact("a.py", "code", "python", "x = 1\ndef f(a)\n    return a")
+    store.set_verification(aid, {"flags": [{"line": 2, "text": "def f(a)", "reason": verify.REASONS["syntax"]}], "flagged": 1,
+                                 "lines": 3, "verified": 2, "reread": 0, "confirmed": 0, "joined": 0, "unchecked": 0, "gaps": []})
+    monkeypatch.setattr(second_look, "_strip", lambda *a: "picture")
+    monkeypatch.setattr(second_look, "_runs_off", lambda *a: False)
+    queue = list(readings)
+
+    class Client:
+        messages = None
+
+        def create(self, **kw):
+            return NS(content=[NS(text="x = 1\n" + queue.pop(0) + "\n    return a")])
+    client = Client()
+    client.messages = client
+    out = second_look.run(client, store, aid)
+    assert [r["result"] for r in out] == [result] and not queue
+    art = next(a for a in store.artifacts() if a["name"] == "a.py")
+    assert art["transcription"].splitlines()[1] == text
+    assert not store.verification(art["id"])["flags"]
+    assert "not checked by a person" in second_look.note(store, "a.py")
+
+
+def test_a_line_running_off_the_edge_is_never_settled_by_reading_it_again(tmp_path, monkeypatch):
+    from core import second_look, verify
+    store = ProgramStore.create("edge", root=tmp_path / "home")
+    aid = store.add_artifact("a.py", "code", "python", "x = 1\ndef f(a)\n    return a")
+    store.set_verification(aid, {"flags": [{"line": 2, "text": "def f(a)", "reason": verify.REASONS["syntax"]}], "flagged": 1,
+                                 "lines": 3, "verified": 2, "reread": 0, "confirmed": 0, "joined": 0, "unchecked": 0, "gaps": []})
+    monkeypatch.setattr(second_look, "_runs_off", lambda *a: True)
+    assert second_look.run(object(), store, aid) == []          # no model call: a bare object has none to make
+    assert [f["reason"] for f in store.verification(aid)["flags"]] == [verify.REASONS["cut"]]
+    assert "may not be a real error" in second_look.note(store, "a.py")

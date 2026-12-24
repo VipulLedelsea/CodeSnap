@@ -186,6 +186,9 @@ class UsageTracker:
     def bucket(self):
         return getattr(self._local, "bucket", None) or getattr(_THREAD, "inherited", None) or self.default_bucket
 
+    def current_bucket(self):
+        return getattr(self._local, "bucket", None) or self.default_bucket
+
     def set_thread_bucket(self, bucket):
         self._local.bucket = bucket
         _THREAD.bucket = bucket   # worker pools started from this thread (BucketPool) inherit it

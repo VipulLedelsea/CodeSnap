@@ -8,6 +8,7 @@ def _first_line(text, n=160):
 
 
 def pipeline_health(store) -> dict:
+    from core import second_look
     from core.usage import program_budget
     arts = store.artifacts()
     runs = store.runs()
@@ -33,7 +34,7 @@ def pipeline_health(store) -> dict:
             continue
         if a.get("validation_ok") == 0 and (a.get("validation_errors") or "").strip() not in ("", "None"):
             invalid.append({"id": a["id"], "name": a["name"], "tool": a.get("validation_tool") or "",
-                            "error": _first_line(a["validation_errors"])})
+                            "error": _first_line(a["validation_errors"]) + second_look.note(store, a["name"], a["validation_errors"])})
         elif a.get("validation_ok") is None and a["artifact_type"] in ("code",):
             unverified.append(a["name"])
         c = completeness(text, a["name"], a.get("language") or "",
