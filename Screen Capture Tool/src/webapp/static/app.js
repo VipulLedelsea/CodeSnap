@@ -607,7 +607,7 @@ let pickedRegion = null;   // "L,T,W,H" fractions string, or null = full screen
       if (e.clientX < left || e.clientX >= right || e.clientY < top || e.clientY >= bottom) { say("Click inside the box you drew to lock the red line.", true); e.preventDefault(); return; }
       marginX=e.clientX; marginMode=false;
       drawMargin(marginX);
-      spacingHint.textContent="Red line locked at the start of the code, before any spaces. Choose Use this area to save. Reset after moving, zooming or scrolling sideways.";
+      spacingHint.textContent="Red line locked. It should touch the first letter of a line that starts at the far left. Choose Use this area to save. Reset after moving, zooming or scrolling sideways.";
       e.preventDefault(); return;
     }
     marginX=null; if (marginLine) marginLine.style.display="none";
@@ -639,9 +639,9 @@ let pickedRegion = null;   // "L,T,W,H" fractions string, or null = full screen
   if (marginBtn) marginBtn.addEventListener("click", () => {
     if (!box || useBtn.disabled) { say("Draw the box around the code first.", true); return; }
     marginMode=true;
-    say("Move the pointer over the code, line the red line up where each line starts, then click to lock it.");
+    say("Put the red line right against the first letter of a line that starts at the far left, then click to lock it.");
     drawMargin(marginX === null ? Math.min(box.x0,box.x1) : marginX);
-    spacingHint.textContent="Move your mouse over the code: the red line follows it. Line it up where each line can begin, before any spaces, then click to lock it. Keep the editor scrolled fully left.";
+    spacingHint.textContent="Move your mouse over the code: the red line follows it. Put it right against the first letter of a line that starts at the far left, not out in the blank margin, then click to lock it. Keep the editor scrolled fully left.";
   });
   $("regionCancel").addEventListener("click", closeModal);
   $("regionUse").addEventListener("click", async () => {
@@ -831,15 +831,17 @@ checkPermissions();
 
 
 // ── Settings: batch processing (saved; the app opens in this mode) ────────────
-// One saved choice, shown in two places: the Settings switch and the Batch / Instant control on the folder page.
+// One saved choice, shown in three places: the Settings switch and the Batch / Instant controls on the folder page and capture card.
 const BATCH_NOTE = {
-  true: "Batch: half price, results take longer. Best for large folders when you can wait.",
+  true: "Batch: half price, results take longer. Best for large jobs when you can wait.",
   false: "Instant: replies right away at full price (about twice the cost). Best when you are short on time.",
 };
 function showBatchMode(on) {
   const box = $("setBatch"); if (box) box.checked = !!on;
-  document.querySelectorAll("#modeSeg .seg-opt").forEach(b => b.classList.toggle("active", (b.dataset.batch === "1") === !!on));
-  const note = $("modeNote"); if (note) note.textContent = BATCH_NOTE[!!on] + " Applies to jobs you start next; one already running keeps its mode.";
+  document.querySelectorAll("#modeSeg .seg-opt, #captureModeSeg .seg-opt").forEach(b => b.classList.toggle("active", (b.dataset.batch === "1") === !!on));
+  ["modeNote", "captureModeNote"].forEach(id => {
+    const note = $(id); if (note) note.textContent = BATCH_NOTE[!!on] + " Applies to jobs you start next; one already running keeps its mode.";
+  });
 }
 async function saveBatchMode(on) {
   try {
@@ -855,7 +857,7 @@ async function loadBatchMode() {
 (function wireBatchMode() {
   const box = $("setBatch");
   if (box) box.addEventListener("change", () => saveBatchMode(box.checked));
-  document.querySelectorAll("#modeSeg .seg-opt").forEach(b => b.addEventListener("click", () => saveBatchMode(b.dataset.batch === "1")));
+  document.querySelectorAll("#modeSeg .seg-opt, #captureModeSeg .seg-opt").forEach(b => b.addEventListener("click", () => saveBatchMode(b.dataset.batch === "1")));
   loadBatchMode();
 })();
 
@@ -2268,7 +2270,7 @@ async function openLineReview(base, artifactId, queue) {
       try {
         const answer = await _json(`${base}/artifacts/${artifactId}/review/${d.line}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ old_text: d.old_text, new_text: text, text_hash: d.text_hash, ...(remove ? { remove: true } : {}), ...(del ? { delete: true } : {}) }) });
         _progSig = "";
-        await loadProgram();
+        loadProgram();   // the page behind refreshes on its own: the next question must not wait for it
         if (!dialog.isConnected) return;
         const remaining = answer.review_lines || [];
         const issues = answer.remaining_issues || remaining.filter(item => item.line === d.line);

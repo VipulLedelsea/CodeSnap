@@ -515,6 +515,21 @@ def _deep_drain(slug: str):
         pass
 
 
+def _take_review_request(slug: str):
+    """The capture process asks for the review once its last file is analysed, as a folder import does when it has added
+    its files. Taken only when nothing is reviewing, so a request made during a run is not lost."""
+    try:
+        if (_DEEP.get(slug) or {}).get("running") or _pipeline_running(slug):
+            return
+        with _open_program(slug) as store:
+            if not store.get_meta("review_requested"):
+                return
+            store.set_meta("review_requested", False)
+        _deep_when_ready(slug)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _deep_when_ready(slug: str, artifact_id: int | None = None):
     """Review a file as soon as its own open problems are resolved (runs after the answering request ends). With no file
     given, review everything out of date once no file has an open problem. While a review is running the file waits in
@@ -526,7 +541,10 @@ def _deep_when_ready(slug: str, artifact_id: int | None = None):
                 return
             from core.model.line_review import items
             from core import batching
-            file_id = None if batching.enabled() else artifact_id    # batch: stop for attention, then run the rest as one batch
+            from core import pipeline
+            # batch: stop for attention, then run the rest as one batch. The staged pipeline always takes the whole program,
+            # so a captured file is drafted and checked the same way as one read from a folder.
+            file_id = None if batching.enabled() or pipeline.staged() else artifact_id
             if file_id is not None:
                 with _open_program(slug) as store:
                     art = store.artifact(file_id)
@@ -541,7 +559,10 @@ def _deep_when_ready(slug: str, artifact_id: int | None = None):
                         return
                 _deep_start(slug, [file_id])
                 return
-            if (_DEEP.get(slug) or {}).get("running"):
+            if (_DEEP.get(slug) or {}).get("running") or (pipeline.staged() and _pipeline_running(slug)):
+                if pipeline.staged():
+                    with _open_program(slug) as store:
+                        store.set_meta("review_requested", True)
                 return
             with _open_program(slug) as store:
                 if any(store.capture_progress(a["id"]).get("analysing") for a in store.artifacts()):
@@ -607,6 +628,7 @@ def _program_budget(store):
 
 @app.get("/api/programs/{slug}")
 def api_program(slug: str):
+    _take_review_request(slug)
     with _open_program(slug) as store:
         revision = store.model_stamp()
         return {
@@ -1924,6 +1946,8 @@ def api_session_park():
 @app.get("/api/session/status")
 def api_session_status(program: str | None = None):
     """Live events for one program (its own stream); without a program, the shared stream and the capture session."""
+    if program or _session.program:
+        _take_review_request(program or _session.program)
     running = _session.running() and (program is None or _session.program == program)
     working = running or (program is not None and _session.worker_running(program))
     return {"running": running, "paused": running and _session.paused(), "working": working, "events": status.recent(program=program or ""),

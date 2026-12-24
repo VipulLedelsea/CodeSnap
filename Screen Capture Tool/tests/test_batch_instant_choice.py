@@ -11,10 +11,17 @@ def test_the_folder_page_has_a_batch_and_instant_choice():
     assert 'id="modeNote"' in folder
 
 
+def test_the_capture_card_has_the_same_choice():
+    html = (STATIC / "index.html").read_text()
+    card = html[html.index('id="captureBlock"'):html.index('id="regionModal"')]
+    assert 'id="captureModeSeg"' in card and 'data-batch="1"' in card and 'data-batch="0"' in card
+    assert "#captureModeSeg .seg-opt" in (STATIC / "app.js").read_text()
+
+
 def test_the_choice_and_the_settings_switch_use_one_saved_setting():
     js = (STATIC / "app.js").read_text()
     assert js.count('"/api/settings", { method: "POST"') >= 2
-    assert "function showBatchMode" in js and "#modeSeg .seg-opt" in js
+    assert "function showBatchMode" in js and "#modeSeg .seg-opt, #captureModeSeg .seg-opt" in js
     assert "saveBatchMode(box.checked)" in js and 'saveBatchMode(b.dataset.batch === "1")' in js
 
 

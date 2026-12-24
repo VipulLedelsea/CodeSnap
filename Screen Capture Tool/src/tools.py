@@ -101,6 +101,8 @@ def _t_check_captured_code(ctx, inp):
 
 
 def _t_fix_code(ctx, inp):
+    if ctx.program_mode:        # a program file is reviewed as it is, like one read from a folder
+        return inp.get("content", "")
     return analysis.fix_source(ctx.client, inp.get("content", ""),
                                inp.get("language", ""), inp.get("errors", ""))
 

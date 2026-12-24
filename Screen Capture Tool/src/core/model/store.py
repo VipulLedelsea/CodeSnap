@@ -195,7 +195,7 @@ class ProgramStore:
         if not isinstance(src, (bytes, bytearray)):
             ext = Path(src).suffix.lstrip(".") or ext
         digest = hashlib.sha256(data).hexdigest()
-        existing = self._one("SELECT id FROM evidence WHERE sha256 = ?", (digest,))
+        existing = self._one("SELECT id, path FROM evidence WHERE sha256 = ?", (digest,))
         if not isinstance(src,(bytes,bytearray)):
             from core.spacing import calibration_for
             calibration=calibration_for(src)
