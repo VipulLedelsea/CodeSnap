@@ -485,6 +485,57 @@ def _measure_with(image_path, text: str, source_x, ink):
             "x0": int(max(0, (min(m[0][0] for m in measured) + offset - 1) * pitch))}
 
 
+def restore_blank_lines(image_path, text: str) -> str:
+    """Put back blank lines the reading dropped (two in a row often come back as one). The screenshot's row spacing says how
+    many there are: two text rows that are N line heights apart have N-1 blank lines between them. Lines are only added,
+    never removed, and only between rows that sit a whole number of line heights apart."""
+    m = _measure(image_path, text)
+    if not m:
+        return text
+    at = sorted((m["body"][li][0], ri, m["bands"][ri]) for ri, li in m["pairs"])
+    steps = [b[2][0] - a[2][0] for a, b in zip(at, at[1:]) if b[0] == a[0] + 1 and b[1] == a[1] + 1]
+    if len(steps) < 3:
+        return text
+    height = float(np.median(steps))
+    lines = m["lines"]
+    add = {}
+    for (i, ri, a), (j, rj, b) in zip(at, at[1:]):
+        if rj != ri + 1 or any(l.strip() for l in lines[i + 1:j]):
+            continue
+        ratio = (b[0] - a[0]) / height
+        missing = int(round(ratio)) - 1 - (j - i - 1)
+        if missing > 0 and abs(ratio - round(ratio)) <= 0.25:
+            add[j] = missing
+    return "\n".join(x for n, l in enumerate(lines) for x in [""] * add.get(n, 0) + [l])
+
+
+def cut_rows(image_path, text: str) -> list:
+    """Indexes of lines whose letters run into the right edge of the screenshot, so their end may be out of view."""
+    m = _measure(image_path, text)
+    if not m:
+        return []
+    ink = _ink(image_path)
+    edge = ink.shape[1] - 1 - 0.75 * m["pitch"]
+    # A line that is cut often cannot be matched by its own words; it is placed by the matched rows around it.
+    placed = dict(m["pairs"])
+    for ri in range(len(m["bands"])):
+        if ri in placed:
+            continue
+        near = [r for r in (max((r for r, _ in m["pairs"] if r < ri), default=None),
+                            min((r for r, _ in m["pairs"] if r > ri), default=None)) if r is not None]
+        guess = {dict(m["pairs"])[r] + ri - r for r in near}
+        if len(guess) == 1 and 0 <= min(guess) < len(m["body"]):
+            placed[ri] = min(guess)
+    hit = []
+    for ri, li in sorted(placed.items()):
+        a, b = m["bands"][ri]
+        cols = np.where(ink[a:b].any(0))[0]
+        if len(cols) and cols[-1] >= edge:
+            hit.append(m["body"][li][0])
+    # ink at the edge on most rows is a scrollbar, a minimap or a window border, not text
+    return hit if len(hit) <= max(1, len(placed) // 3) else []
+
+
 def respace(image_path, text: str, *, source_x=None) -> tuple:
     """Return measured spacing and changed count. Optional source_x is a reviewed
     column-one pixel position, valid only with no horizontal source clipping.

@@ -92,3 +92,28 @@ def test_a_skipped_library_still_reaches_the_lifecycle_check(tmp_path, monkeypat
     by = {(r["name"], r.get("version") or r.get("cycle")): r for r in rows}
     assert any("jquery" in str(k[0]).lower() and "1.9" in str(k[1]) for k in by), rows
     assert any("angular" in str(k[0]).lower() for k in by), rows
+
+
+def test_a_captured_library_is_listed_and_not_sent_to_the_model(tmp_path, monkeypatch):
+    from core.model import complete_capture, ingest_capture
+    monkeypatch.delenv("CODESNAP_SKIP_LIBRARIES", raising=False)
+
+    class NoModel:
+        def __getattr__(self, name):
+            raise AssertionError("a bundled library was sent to the model")
+
+    store = ProgramStore.create("libs-capture", root=tmp_path / "home")
+    saved = ingest_capture(store, NoModel(), [], {"code": _lib(), "extension": "js", "code_name": "angular"})
+    later = store.add_pending_capture([])
+    filled = complete_capture(store, NoModel(), later, {"code": _lib("1.14.0"), "extension": "js", "code_name": "jquery"})
+    for art_id in (saved, filled):
+        assert store.artifact(art_id)["artifact_type"] == "library"
+    assert not DD.pending(store)
+
+
+def test_a_captured_file_with_only_a_library_like_name_is_still_reviewed(tmp_path, monkeypatch):
+    from core.model import ingest_capture
+    monkeypatch.delenv("CODESNAP_SKIP_LIBRARIES", raising=False)
+    store = ProgramStore.create("libs-own", root=tmp_path / "home")
+    art_id = ingest_capture(store, None, [], {"code": "function a(){}\n" * 20, "extension": "js", "code_name": "react"})
+    assert store.artifact(art_id)["artifact_type"] != "library"

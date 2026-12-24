@@ -63,6 +63,8 @@ STEPS = 7
 def _say(store, n, text):
     """Tell the app which step the run is on, in words, so the screen shows the step and not just 'reviewing'."""
     _job(store, "running", stage=f"Step {n} of {STEPS}: {text}", step=n)
+    # times in the terminal show where a slow review spends its minutes
+    print(f"[review {time.strftime('%H:%M:%S')}] step {n} of {STEPS}: {text}", flush=True)
 
 
 def _counting(store, n, text, progress):

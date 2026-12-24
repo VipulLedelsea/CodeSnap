@@ -186,7 +186,7 @@ def _indent_caveat(errors: str) -> str:
 
 
 
-def agent_decoder(client, code: str, extension: str, language: str) -> dict:
+def agent_decoder(client, code: str, extension: str, language: str, repair: bool = True) -> dict:
     """Decoder (Sonnet). Checks the code AS CAPTURED, then applies a minimal,
     error-only fix if needed. Reports the REAL errors found (never invents), and
     whether the fix resolved them."""
@@ -220,7 +220,7 @@ def agent_decoder(client, code: str, extension: str, language: str) -> dict:
                 "error. If the code is complete on screen, re-capture and scroll to the end.")
         return {"errors": f"{note}\n(checker output: {errors})", "code": code, "checked": True,
                 "tool": res.get("tool", ""), "resolved": None, "truncated": True}
-    if _fixed_format(language, extension):
+    if not repair or _fixed_format(language, extension):   # a program file is reviewed as it is, like one read from a folder
         return {"errors": errors, "code": code, "checked": True, "tool": res.get("tool", ""), "resolved": None}
     try:
         fixed = outputs.strip_code_fences(analysis.fix_source(client, code, language, errors))
@@ -363,7 +363,8 @@ def _tc_repair(client, ctx, scratch, _inp):
     if not scratch.get("is_code"):
         return "Content is not code — no repair needed."
     d = agent_decoder(client, scratch.get("code", ""),
-                          scratch.get("extension", "txt"), scratch.get("language", ""))
+                          scratch.get("extension", "txt"), scratch.get("language", ""),
+                          repair=not getattr(ctx, "program_mode", False))
     scratch["code"] = d["code"]        # fixed code becomes what we save
     scratch["errors"] = d["errors"]
     summary = {k: v for k, v in d.items() if k != "code"}
@@ -392,7 +393,7 @@ def _tc_finalize(client, ctx, scratch, inp):
     tech = a.get("tech_stack", inp.get("tech_stack", "")) if a else inp.get("tech_stack", "")
     # Errors reflect ONLY the Decoder's real compiler check — never model-typed.
     errors = scratch.get("errors") or "None"
-    if errors != "None":
+    if errors != "None" and not getattr(ctx, "program_mode", False):
         _expl = analysis.explain_error(client, language, errors, scratch.get("code", ""))
         if _expl:
             errors = _expl + "\n\nCompiler details:\n" + errors
@@ -636,7 +637,8 @@ def run_team_fast(client, ctx, goal=None, verbose=True, audit=None, max_iters=No
     from core.usage import BucketPool
     with BucketPool(max_workers=3) as pool:
         f_an = pool.submit(_analyst_enrich, client, numbered, base)
-        f_de = pool.submit(agent_decoder, client, code0, extension, language)
+        f_de = pool.submit(agent_decoder, client, code0, extension, language,
+                           repair=not getattr(ctx, "program_mode", False))
         f_rv = pool.submit(analysis.review_indentation, client, getattr(ctx, "images", []), language) if indent_lang else None
         f_col = pool.submit(review_columns, client, getattr(ctx, "images", []), code0) if column_lang else None
         an = f_an.result(); de = f_de.result()
@@ -657,7 +659,8 @@ def run_team_fast(client, ctx, goal=None, verbose=True, audit=None, max_iters=No
     # indentation review, which catches misalignments the transcription may have
     # silently auto-corrected (so the compiled text looked clean).
     compile_errors = de.get("errors") or "None"
-    if compile_errors != "None" and not de.get("truncated") and de.get("checked") is not False:
+    if compile_errors != "None" and not de.get("truncated") and de.get("checked") is not False \
+            and not getattr(ctx, "program_mode", False):
         _expl = analysis.explain_error(client, language, compile_errors, code)
         if _expl:
             compile_errors = _expl + "\n\nCompiler details:\n" + compile_errors

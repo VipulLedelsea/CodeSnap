@@ -561,9 +561,18 @@ def measured_frame(client,path,raw,*,calibration=None):
             if auto is not None:
                 origin=auto
                 evidence.update(calibrated=True,reason='',auto=True,calibration={'source_x':auto,'box':[0,0]+list(__import__('PIL.Image',fromlist=['Image']).open(image).size)})
+        try:
+            raw=colfix.restore_blank_lines(image,raw)
+        except Exception:  # noqa: BLE001 - measuring is an extra; the reading stands
+            pass
         fixed,changed=(colfix.respace(image,raw,source_x=origin) if origin is not None else colfix.respace(image,raw)) if _os.environ.get('CODESNAP_COLUMN_FIX','1')!='0' else (raw,0)
         verified=verify_screenshot(client,image,fixed,source_x=origin)
         result=verified.pop('text')
+        try:
+            for i in colfix.cut_rows(image,result):
+                verified['status'][i]='cut'     # a fuller view of the same line in another screenshot outranks this
+        except Exception:  # noqa: BLE001
+            pass
         protected=literal_continuations(result)
         shifted=set(verified.pop('relative_only',[]))
         evidence['line_status']=[('literal' if i in protected or '\t' in line else

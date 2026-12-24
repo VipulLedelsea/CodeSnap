@@ -1,5 +1,7 @@
 import io
 import math
+import sys
+import threading
 import zipfile
 from xml.sax.saxutils import escape as _escape, quoteattr as _quoteattr
 
@@ -179,7 +181,22 @@ def _dashed(draw, pts, fill, width, dash=6, gap=4):
             t = e + gap
 
 
+_DRAW_LOCK = threading.Lock()
+
+
 def png(scene: dict, scale: float = 2.0) -> bytes:
+    """Draw one diagram at a time, and try again on FreeType's intermittent "division by zero", seen only in the running
+    app, which otherwise leaves the diagram out of the report."""
+    with _DRAW_LOCK:
+        for attempt in (1, 2):
+            try:
+                return _draw(scene, scale)
+            except OSError as exc:
+                print(f"(diagram drawing failed, attempt {attempt}: {exc})", file=sys.stderr)
+        return _draw(scene, scale)
+
+
+def _draw(scene: dict, scale: float) -> bytes:
     from PIL import Image, ImageDraw
     area = max(1.0, float(scene["width"]) * float(scene["height"]))
     scale = max(0.05, min(scale, math.sqrt(MAX_PNG_PIXELS / area)))

@@ -254,6 +254,29 @@ def _parse_deterministic(code: str, artifact: dict, prefer_llm: bool = False):
     return None
 
 
+def _as_library(store, artifact_id: int) -> bool:
+    """A captured file that is a bundled third-party library is treated as one read from a folder: kept, identified by name
+    and version, and not sent to the model for structure or review (see core.model.libraries). A capture's name comes from
+    what was read, not from a path on disk, so the text itself must also show it: a licence header or minified lines."""
+    from . import libraries
+    from .folder_import import _register_library
+    art = store.artifact(artifact_id) or {}
+    text = art.get("transcription") or ""
+    if not libraries.enabled() or art.get("artifact_type") == "ui_screen":
+        return False
+    lines = text.split("\n")
+    if not (libraries._BANNER.search("\n".join(lines[:40])) or any(len(x) > 2000 for x in lines[:20])):
+        return False
+    library = libraries.identify(art.get("name") or "", text)
+    if not library:
+        return False
+    store.clear_artifact(artifact_id)
+    store.set_artifact_type(artifact_id, "library")
+    _register_library(store, artifact_id, art["name"], text, library)
+    _relink(store)
+    return True
+
+
 def ingest_capture(store, client, images, report: dict, *, session_id: int | None = None,
                    name: str | None = None) -> int:
     evidence_ids = [store.add_evidence(Path(p), session_id=session_id) for p in images]
@@ -270,7 +293,7 @@ def ingest_capture(store, client, images, report: dict, *, session_id: int | Non
     if is_code:
         ok, errors = validation_from_errors(report.get("errors", ""))
         store.set_validation(artifact_id, report.get("validation_tool", "compiler"), ok, errors)
-        if client is not None:
+        if not _as_library(store, artifact_id) and client is not None:
             try:
                 ingest_artifact(store, client, artifact_id)
             except Exception:
@@ -285,7 +308,8 @@ def _finish(store, client, artifact_id, report, is_code):
         ok, errors = validation_from_errors(report.get("errors", ""))
         store.set_validation(artifact_id, report.get("validation_tool", "compiler"), ok, errors)
         try:
-            ingest_artifact(store, client, artifact_id)
+            if not _as_library(store, artifact_id):
+                ingest_artifact(store, client, artifact_id)
         except Exception:
             pass
 

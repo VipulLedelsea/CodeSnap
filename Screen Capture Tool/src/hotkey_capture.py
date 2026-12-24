@@ -922,6 +922,9 @@ class App:
             with ProgramStore.open(self.program) as store:
                 if waiting(store) or any(a["status"] == "captured" for a in store.artifacts()):
                     return
+                from core import pipeline
+                if pipeline.staged():     # as after a folder import: ask the app to start the review now
+                    store.set_meta("review_requested", True)
                 status.publish("All files analysed — building the report", "tool", stage="save")
                 res = cached_package(store)
                 n = len(store.artifacts())
@@ -1006,7 +1009,7 @@ class App:
                 self._flag_attention(name, early["issues"])
             status.publish(f"Reviewing {name} line by line", "tool", stage="save")
             with ProgramStore.open(self.program) as store:
-                res = deepdive.run(store, self.client, artifact_ids=[artifact_id], program=False)
+                res = deepdive.run(store, self.client, artifact_ids=[artifact_id], program=False, hunt=True)
                 q = deepdive.rescan_requests(store)
             if res["errors"]:
                 print("Code analysis: " + "; ".join(res["errors"]), file=sys.stderr)

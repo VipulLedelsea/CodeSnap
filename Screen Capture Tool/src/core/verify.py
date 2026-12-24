@@ -18,7 +18,7 @@ from core.text import normalized_line
 
 # which copy of a line to keep when several screenshots show it
 RANK = {"verified": 5, "reread": 5, "confirmed": 4, "joined": 3, "unchecked": 2, "edited": 2, "mismatch": 1,
-        "rows": 1, "wrapped": 1, "cut": 0, "": 0}
+        "rows": 1, "wrapped": 1, "cut": 0.5, "": 0}
 
 MAX_FLAGS = 150
 
