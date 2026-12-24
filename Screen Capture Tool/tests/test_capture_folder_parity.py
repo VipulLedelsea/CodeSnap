@@ -100,3 +100,17 @@ def test_only_serious_doubts_hold_the_review(tmp_path, monkeypatch):
     art = store.artifact(art_id)
     assert [(i["line"], i["optional"]) for i in line_review.items(store, art)] == [(2, False), (1, True)]
     assert [i["line"] for i in line_review.blocking(store, art)] == [2]
+
+
+def test_a_lesser_doubt_never_hides_the_line_where_the_code_stops_parsing():
+    from core import verify
+    code = "x = 1\ndef f(a)\n    return a"
+    statuses = {"x = 1": "verified", "def f(a)": "mismatch", "    return a": "verified"}
+    out = verify.summarize(code, statuses, name="a.py")
+    assert [f["reason"] for f in out["flags"] if f["line"] == 2] == [verify.REASONS["syntax"]]
+
+
+def test_the_last_line_after_two_blank_lines_is_still_found_on_its_screenshot():
+    from core.model.line_review import _locate
+    code = "a = 1\nb = 2\n\n\ndef total(x):\n    return sum(x)\n\n\ndef revenue(p):\n    return sum(p)"
+    assert _locate(code, code, 10) == 9

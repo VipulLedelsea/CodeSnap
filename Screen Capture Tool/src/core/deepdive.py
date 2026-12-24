@@ -507,6 +507,9 @@ def recapture_outcome(store, art, q) -> dict | None:
                       "still" if q["status"] == "rescan" else "ok"}
 
 
+HOLDS = ("cut", "break", "rows", "partial", "model")      # kinds of capture doubt that need the person before a review
+
+
 def file_state(store, art, q=None, dd=None, active=None) -> str:
     """One word for where a file is: waiting, paused, reading, reviewing, needs_recapture, failed or done."""
     if art["status"] == "captured":
@@ -1243,7 +1246,7 @@ def _has_open_problem(store, a, dd) -> bool:
     """The deep review waits until the file's capture problems are fixed or confirmed: one review, after the changes."""
     try:
         issues = capture_quality(store, a, current_concerns(store, a, dd))["issues"]
-        return any(i["kind"] in ("cut", "break", "rows", "partial", "model") for i in issues)
+        return any(i["kind"] in HOLDS for i in issues)
     except Exception:  # noqa: BLE001
         return False
 

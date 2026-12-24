@@ -58,8 +58,10 @@ def _locate(code, clean, line):
     for ri, fi in enumerate(mapping):
         if fi != line - 1:
             continue
-        lo, hi = max(0, ri - 3), min(len(frame), ri + 4)
-        nearby = [(j, mapping[j]) for j in range(lo, hi) if mapping[j] is not None]
+        # the nearest three rows with text on each side: blank lines say nothing about where a line sits
+        above = [j for j in range(ri - 1, -1, -1) if frame[j].strip()][:3]
+        below = [j for j in range(ri + 1, len(frame)) if frame[j].strip()][:3]
+        nearby = [(j, mapping[j]) for j in sorted(above + below) if mapping[j] is not None]
         # At least two neighbouring exact nonblank lines establish the position.
         neighbours = [(j, f) for j, f in nearby if j != ri and frame[j].strip() and
                       frame[j].strip() == final[f].strip() and f - fi == j - ri]
