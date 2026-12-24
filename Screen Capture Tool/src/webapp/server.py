@@ -356,6 +356,10 @@ def _artifact_summary(store, artifact: dict) -> dict:
             out["deep"] = {"facts": len(dd.get("facts") or []), "current": dd.get("hash") == deepdive._hash(artifact.get("transcription"))}
         out["recapture"] = deepdive.recapture_outcome(store, artifact, q)
     out["state"] = deepdive.file_state(store, artifact, q)
+    if out["state"] == "needs_recapture":      # does the review wait for this file, or only for the person to look if they want
+        from core.model.line_review import blocking
+        out["holds"] = bool(blocking(store, artifact)) or any(i["kind"] in deepdive.HOLDS for i in q["issues"]
+                                                              if i["kind"] != "cut")
     failed = store._one("SELECT error FROM run WHERE artifact_id = ? AND step = 'deepdive' AND ok = 0 AND error LIKE '%remains incomplete%' "
                         "AND id > COALESCE((SELECT MAX(id) FROM run WHERE artifact_id = ? AND ok = 1 AND step LIKE 'deepdive%'), 0) "
                         "ORDER BY id DESC LIMIT 1", (artifact["id"], artifact["id"]))
@@ -406,7 +410,8 @@ def _progress(arts: list) -> dict:
     c = {k: sum(1 for v in by_file.values() if v == k) for k in ("done", "needs_recapture", "failed", "waiting", "reading", "reviewing", "paused")}
     total = len(by_file)
     finished = c["done"] + c["needs_recapture"] + c["failed"]
-    return {"total": total, "finished": finished, "to_go": total - finished, **c,
+    holding = len({a["name"] for a in arts if a["state"] == "needs_recapture" and a.get("holds") is not False})
+    return {"total": total, "finished": finished, "to_go": total - finished, **c, "holding": min(holding, c["needs_recapture"]),
             "pct": round(100 * finished / total) if total else 0}
 
 

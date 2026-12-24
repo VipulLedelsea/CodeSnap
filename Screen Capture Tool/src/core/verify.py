@@ -18,7 +18,7 @@ from core.text import normalized_line
 
 # which copy of a line to keep when several screenshots show it
 RANK = {"verified": 5, "reread": 5, "confirmed": 4, "joined": 3, "unchecked": 2, "edited": 2, "mismatch": 1,
-        "rows": 1, "wrapped": 1, "cut": 0.5, "": 0}
+        "rows": 1, "wrapped": 1, "cut": 1.5, "": 0}
 
 MAX_FLAGS = 150
 
@@ -731,6 +731,10 @@ def summarize(code: str, statuses: dict, notes: dict | None = None, read_code: s
             counts["unchecked"] += 1
             kinds[i] = "unchecked"
     bad = syntax_error(code or "", name)
+    for flag in flags:
+        # a lesser doubt on the very line where the source stops parsing must not hide that: the review waits for this one
+        if bad and flag["line"] == bad[0] and flag["reason"] not in (REASONS["cut"], REASONS["rows"]):
+            flag["reason"] = REASONS["syntax"]
     if bad and not any(f["line"] == bad[0] for f in flags):
         line = min(bad[0], len(final_lines))
         flags.append({"line": line, "text": final_lines[line - 1].strip()[:160], "reason": REASONS["syntax"]})

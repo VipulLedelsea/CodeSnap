@@ -1164,7 +1164,7 @@ function renderProgress(d) {
   if (p.reviewing) bits.push(`${p.reviewing} being reviewed`);
   if (p.waiting) bits.push(`${p.waiting} waiting`);
   if (p.paused) bits.push(`${p.paused} paused`);
-  const attn = p.needs_recapture, bad = p.failed;
+  const attn = p.holding ?? p.needs_recapture, bad = p.failed;
   box.innerHTML = `<div class="pp-head">
       <b>${p.finished} of ${p.total} files processed</b>
       <span>${pipe ? `${escapeHtml(pipe.stage || "the report is still being built")}. The report is ready only when this line disappears.` : busy ? bits.join(" · ") + ` — ${p.to_go} to go` : "Nothing left to process"}${attn ? ` · <em class="attn">${attn} need${attn > 1 ? "" : "s"} attention</em>` : ""}${bad ? ` · <em>${bad} couldn't be read</em>` : ""}</span>
@@ -1186,7 +1186,7 @@ document.addEventListener("click", async (ev) => {
 });
 function _fileRow(a, pendingFor) {
   const st = a.rebuild ? "reading" : pendingFor ? pendingFor.state : a.state;
-  let [label, cls] = a.rebuild ? ["Processing again", "busy"] : STATE[st] || [a.status, ""];
+  let [label, cls] = a.rebuild ? ["Processing again", "busy"] : st === "needs_recapture" && a.holds === false ? ["Optional check", "wait"] : STATE[st] || [a.status, ""];
   const stepNo = a.step && /^Step (\d+) of (\d+)/.exec(a.step);
   if (stepNo && st === "reviewing") label = `Step ${stepNo[1]} of ${stepNo[2]}`;
   const rc = a.recapture;
@@ -1327,10 +1327,15 @@ async function loadProgram(poll) {
 // Files that need a person stop the batch; the analysis and report run once every file is cleared.
 function renderAttention(d) {
   const box = $("progAttn"); if (!box) return;
-  const need = d.artifacts.filter(a => a.state === "needs_recapture").length;
+  const flagged = d.artifacts.filter(a => a.state === "needs_recapture");
+  const holding = flagged.filter(a => a.holds !== false).length, need = holding || flagged.length;
   const reading = d.artifacts.filter(a => ["waiting", "reading", "reviewing"].includes(a.state)).length;
   if (!need) { box.style.display = "none"; box.innerHTML = ""; return; }
   box.style.display = "block";
+  if (!holding) {
+    box.innerHTML = `${need} file${need === 1 ? " has" : "s have"} lines you can check if you want. The review does not wait for them. `
+      + `Open a file to check them, or <button class="btn-link" id="progAcceptAll" type="button">accept everything as is</button>.`;
+  } else
   box.innerHTML = `${need} file${need === 1 ? " needs" : "s need"} your attention. The analysis and report wait until ${need === 1 ? "it is" : "they are"} cleared, then run for every file as one batch${reading ? ` (${reading} still being read)` : ""}. `
     + `Open a file to review it, or <button class="btn-link" id="progAcceptAll" type="button">accept everything as is</button> for all files.`;
   $("progAcceptAll").addEventListener("click", async () => {
