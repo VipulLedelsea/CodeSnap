@@ -1124,6 +1124,14 @@ const ISSUE = { cut: "lines cut off at the edge of the screen", break: "a gap be
   compile: "it doesn't compile as read", model: "the reviewer found text that can't be right" };
 const FIXED = { cut: "cut-off lines", break: "gaps between screens", rows: "skipped or extra lines", mismatch: "misread characters",
   partial: "missing start or end", compile: "compile errors", model: "unreadable text" };
+// "Line 85" / "Lines 12, 40" when cut-off text is the only thing the review waits for, else "".
+function _cutOnly(a) {
+  const issues = (a.quality && a.quality.issues) || [], waits = ["cut", "break", "rows", "partial", "model", "syntax", "compile"];
+  const holding = issues.filter(i => waits.includes(i.kind));
+  if (!holding.length || holding.some(i => i.kind !== "cut")) return "";
+  const lines = holding.flatMap(i => i.lines || []);
+  return (lines.length === 1 && !String(lines[0]).includes("-") ? "Line " : "Lines ") + lines.join(", ");
+}
 // A finished file whose first or last line nothing has proved is the one place a capture can silently lose lines (most of the lines a
 // capture misses are at its start or end), and a repeated definition is usually a screen stitched in twice. They do not hold up the
 // report, but the file must not look finished without saying so.
@@ -1196,6 +1204,7 @@ function _fileRow(a, pendingFor) {
   else if (pendingFor) note = `<div class="pf-note busy">Recapture in progress${pendingFor.pending && pendingFor.pending.frames ? ` — read ${pendingFor.pending.read || 0} of ${pendingFor.pending.frames} screenshots` : ""}.</div>`;
   else if (rc && rc.result === "fixed") note = `<div class="pf-note ok">✓ Fixed by the recapture (now v${rc.version})${rc.fixed.length ? " — no more " + [...new Set(rc.fixed.filter(i => !(i.kind === "partial" && rc.fixed.some(j => j.kind === "cut"))).map(i => FIXED[i.kind] || "problems"))].join(" or ") : ""}.</div>`;
   else if (rc && rc.result === "still") note = `<div class="pf-note attn">Updated to v${rc.version}; a few lines still need attention: ${_issues(rc.remaining).toLowerCase()}. <button class="btn-link" data-act="review-lines" type="button">Review with screenshots</button> <button class="btn-link" data-act="add" type="button">Capture those lines</button></div>`;
+  else if (st === "needs_recapture" && _cutOnly(a)) note = `<div class="pf-note attn">${_cutOnly(a)} ran off the edge of the capture box, so part of the text is on no screenshot. Capture again with a wider box, or turn on word wrap. <button class="btn-link" data-act="add" type="button">Capture those lines</button> <button class="btn-link" data-act="review-lines" type="button">Type them in instead</button></div>`;
   else if (st === "needs_recapture") note = `<div class="pf-note attn">${_issues(a.quality.issues)}. <button class="btn-link" data-act="review-lines" type="button">Review with screenshots</button> <button class="btn-link" data-act="add" type="button">Capture those lines</button></div>`;
   else if (st === "done" && a.deep_error) note = `<div class="pf-note bad">The detailed review of this file did not finish, so its findings are incomplete. <button class="btn-link" data-act="rerun-deep" type="button">Run the review again</button></div>`;
   else if (st === "done" && _toConfirm(a)) note = `<div class="pf-note soft">${_toConfirm(a)} <button class="btn-link" data-act="review-lines" type="button">Confirm in the review</button></div>`;

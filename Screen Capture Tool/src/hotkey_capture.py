@@ -1047,6 +1047,11 @@ class App:
         except Exception as exc:  # noqa: BLE001
             print(f"Recapture check failed: {exc}", file=sys.stderr)
 
+    def _late_records(self):
+        """The cost of calls made while the file was being added, after the file's other calls were already collected."""
+        tracker = getattr(self, "tracker", None)
+        return tracker.take(tracker.current_bucket()) if tracker else []
+
     def _ingest_into_program(self, imgs, ctx, records=(), artifact_id=None):
         from core import status
         from core.model import ProgramStore, complete_capture, ingest_capture
@@ -1061,6 +1066,9 @@ class App:
                     # Provider callbacks save usage through another connection; never
                     # hold a SQLite write transaction while calling the provider.
                     final_id = complete_capture(store, self.client, artifact_id, ctx.last_report)
+                    from core import second_look
+                    second_look.run(self.client, store, final_id)          # settle doubtful lines before anyone is asked
+                    records = [*records, *self._late_records()]
                     for r in records:
                         store.log_usage_record(r, artifact_id=final_id)
                     art = store.artifact(final_id)
@@ -1083,6 +1091,9 @@ class App:
                                          note="top_proven" if getattr(self, "top_proven", False) else "")
                 status.publish("Adding file to the program model", "tool", stage="save")
                 artifact_id = ingest_capture(store, self.client, imgs, ctx.last_report, session_id=session_id)
+                from core import second_look
+                second_look.run(self.client, store, artifact_id)
+                records = [*records, *self._late_records()]
                 for r in records:
                     store.log_usage_record(r, artifact_id=artifact_id)
                 name = store.artifact(artifact_id)["name"]
